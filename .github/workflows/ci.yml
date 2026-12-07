@@ -32,6 +32,15 @@ jobs:
           tar -xzf /tmp/ort.tgz -C "$HOME/onnxruntime"
           echo "ORT_LIB_PATH=$HOME/onnxruntime/onnxruntime-linux-x64-${ORT_VERSION}/lib/libonnxruntime.so" >> "$GITHUB_ENV"
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create the ONNX test model (testdata/ is gitignored)
+        run: |
+          pip install --quiet onnx==1.17.0 numpy
+          python scripts/create_test_model.py
+
       - name: No private keys in tree
         run: |
           bad=$(git ls-files | grep -E '\.(key|pem)$' || true)
