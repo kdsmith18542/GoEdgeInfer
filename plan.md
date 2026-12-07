@@ -236,6 +236,59 @@ Decide whether push-to-master lint gates merges (with `--new-from-rev` so
 pre-existing findings don't block). Record the decision here either way;
 an undecided gate is how A5.1 happened.
 
+### A5.6 Vulnerability-research guardrails (added 2026-12-07)
+
+A review of 2025–26 inference-runtime and Go-crypto vulnerabilities
+(ONNX Runtime parser CVEs, llama.cpp/GGUF flaws, Go TLS/x509 advisories,
+multi-tenant inference attacks, registry poisoning) adds the following
+items to A.5. The theme: model files are untrusted native-code inputs, and
+the registry and tenant boundaries must hold even when a model is hostile.
+
+- **ONNX Runtime floor ≥1.27.0, bumped monthly.** ORT read sparse-tensor
+  external data during `Load()` without the path-containment check dense
+  tensors already had (microsoft/onnxruntime#28408, first released in
+  1.27.0).
+  The external-data traversal family (CVE-2025-51480, CVE-2026-34447,
+  CVE-2026-27489, CVE-2026-34445) and shape-inference bugs (a 255-byte
+  model triggers a heap OOB read; a negative `num_scan_inputs` passes
+  `onnx.checker`) mean "validate with the checker first" is not a defense.
+  Pin ORT ≥1.27.0 and treat the monthly bump as part of the rebuild
+  cadence below; kernel CVE fixes land in point releases (1.28.0, 1.30.1).
+- **Model loading moves to an isolated worker process.** Untrusted models
+  never load in the Go process: cgo/native parser memory bugs defeat Go's
+  memory safety for every tenant. The worker runs under seccomp/cgroups
+  with no egress and a read-only model directory; model paths are confined
+  with `os.OpenRoot`; model size and node counts are capped pre-parse;
+  the load path is fuzzed in CI. Acceptance: a malformed-model fuzz corpus
+  cannot crash or escape the worker, and the Go gateway (which holds the
+  secrets) survives worker death.
+- **Registry immutability — verify the bytes you load.** Content-addressed
+  objects (S3 versioning + Object Lock, object key = SHA-256); a signed
+  manifest covers the whole model directory (weights, tokenizer, chat
+  template, external data), not just the main file; the loader re-hashes
+  the exact bytes it hands to the runtime. Add a regression test that
+  swaps the object between verification and load and requires rejection —
+  A5.2's verify-before-register is necessary but not sufficient if the
+  registry can mutate underneath it.
+- **gRPC reflection off in production; grpc-go ≥1.79.3.** Reflection plus
+  path-based auth bypass (CVE-2026-33186, CVSS 9.1) turns a debug surface
+  into an authorization hole. Authorize on the parsed method name, never
+  on the raw path.
+- **Go rebuild cadence on security releases.** Go's x509 trust store and
+  denylist are baked into the binary (the Oct 2026 eMudhra CA compromise
+  shipped as an in-code denylist in go1.27.3; the 1.23 line sits outside
+  the fix window) — a stale binary is a stale trust store. Rebuild and
+  redeploy on Go security releases; `CurvePreferences` stays nil so
+  ML-KEM hybrid negotiation cannot be silently configured away; log and
+  alert on the negotiated TLS group; `govulncheck` runs in CI.
+- **Tenant isolation for inference state.** KV/prefix caches are
+  HMAC-salted and tenant-namespaced, never shared across tenants by
+  default (prefix-cache timing oracles reverse other tenants' prompts).
+  No logprobs, embeddings, or logit-bias by default — they are a
+  model-extraction surface (OWASP LLM10:2025); per-tenant quotas bound
+  extraction attempts, and the signed usage receipts double as extraction
+  telemetry.
+
 ---
 
 ## Phase B — Market relevance (target: 8–10 weeks solo)
@@ -253,6 +306,30 @@ if no binding passes the matrix in 3 days, do not sink Phase B into cgo —
 ship a `llama-server` sidecar behind the same `Engine` interface instead
 (process isolation, HTTP to localhost). The interface exists precisely so
 this substitution is cheap; use it.
+
+**Spike kill criteria — security (added 2026-12-07 vulnerability research):**
+the binding choice is also a security decision; a binding that cannot meet
+these fails the spike even if it passes the build matrix.
+
+- llama.cpp pinned ≥b12658, with oss-security tracked for the no-CVE flaws
+  (unbounded `general.alignment` overflow — bites 32-bit ARM edge targets —
+  1 GiB caps, unchecked enum casts).
+- The ggml RPC backend is compiled out or never started: it is an
+  unauthenticated RCE surface (CVE-2026-137567 / GHSA-8fqh-8p37-cc5h,
+  CVSS 9.8).
+- The sidecar (if chosen) listens on loopback or a Unix socket only, and
+  the Go gateway owns all auth — native server surfaces are never exposed
+  directly.
+- GGUF headers are pre-validated in Go before the native parser sees them;
+  a malformed-model fuzz gate covers tokenizer, tensor, and multimodal
+  metadata.
+- Chat templates come from a fixed allowlist: model-supplied templates are
+  code (SSTI → RCE, CVE-2024-34359 / CVE-2026-5760), and template bytes are
+  part of the signed model manifest (A5.6).
+- Hang-restart is proven against the `{5,2}` grammar DoS
+  (CVE-2026-137057 hangs unauthenticated `/completion`).
+- In-process cgo without worker isolation (A5.6) fails the spike: a GGUF
+  parser bug must not take the gateway or other tenants with it.
 
 Why first in Phase B: the edge-LLM world runs on GGUF. Without this, the
 server speaks ONNX/TFLite while the market moved on. This is also where the
