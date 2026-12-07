@@ -100,7 +100,9 @@ func batchInfer(inputFile, modelID, version string, outputFormat string) error {
 			results = append(results, map[string]interface{}{"error": err.Error()})
 		} else {
 			var out map[string]interface{}
-			json.Unmarshal(resp, &out)
+			if err := json.Unmarshal(resp, &out); err != nil {
+				out = map[string]interface{}{"error": "invalid JSON response: " + err.Error()}
+			}
 			results = append(results, out)
 		}
 	}
@@ -244,7 +246,10 @@ func runCLI(args []string, stdout io.Writer) int {
 			expire := 60
 			if len(fs.Args()) > 8 {
 				expire = 0
-				fmt.Sscanf(fs.Arg(8), "%d", &expire)
+				if _, err := fmt.Sscanf(fs.Arg(8), "%d", &expire); err != nil {
+					fmt.Fprintln(stdout, "Error: expire_minutes must be a whole number:", fs.Arg(8))
+					exitFunc(1)
+				}
 			}
 			tok, err := generateJWT(secret, alg, iss, aud, role, scope, expire)
 			if err != nil {

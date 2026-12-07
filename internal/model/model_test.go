@@ -2,7 +2,6 @@ package model
 
 import (
 	"context"
-	"io/ioutil"
 	"os"
 	"testing"
 
@@ -10,7 +9,7 @@ import (
 )
 
 func tempModelFile(t *testing.T) string {
-	f, err := ioutil.TempFile("", "model-*.onnx")
+	f, err := os.CreateTemp("", "model-*.onnx")
 	if err != nil {
 		t.Fatal(err)
 	}

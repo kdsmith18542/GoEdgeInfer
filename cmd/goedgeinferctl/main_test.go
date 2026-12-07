@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io/ioutil"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +13,7 @@ import (
 
 func TestDoRequest_Success(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"ok":true}`))
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	}))
 	defer server.Close()
 	oldServerURL := *serverURL
@@ -31,7 +30,7 @@ func TestDoRequest_Success(t *testing.T) {
 func TestDoRequest_Error(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
-		w.Write([]byte(`error`))
+		_, _ = w.Write([]byte(`error`))
 	}))
 	defer server.Close()
 	oldServerURL := *serverURL
@@ -56,7 +55,7 @@ func TestGenerateAndValidateJWT(t *testing.T) {
 }
 
 func TestBatchInfer_JSON(t *testing.T) {
-	f, err := ioutil.TempFile("", "batchinfer-*.jsonl")
+	f, err := os.CreateTemp("", "batchinfer-*.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +63,9 @@ func TestBatchInfer_JSON(t *testing.T) {
 	inputs := []map[string]interface{}{{"a": 1}, {"b": 2}}
 	for _, in := range inputs {
 		b, _ := json.Marshal(in)
-		f.Write(b)
-		f.Write([]byte("\n"))
+		if _, err := f.Write(append(b, '\n')); err != nil {
+			t.Fatal(err)
+		}
 	}
 	f.Close()
 	oldDoRequest := doRequest
@@ -73,7 +73,9 @@ func TestBatchInfer_JSON(t *testing.T) {
 		return []byte(`{"result":42}`), nil
 	}
 	defer func() { doRequest = oldDoRequest }()
-	batchInfer(f.Name(), "model", "", "json")
+	if err := batchInfer(f.Name(), "model", "", "json"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func filterTestFlags(args []string) []string {
@@ -105,7 +107,7 @@ func TestCLI_UsageAndUnknownCommand(t *testing.T) {
 func withExitCapture(f func() int) (code int) {
 	oldExit := exitFunc
 	exitFunc = func(c int) { code = c; panic("exit") }
-	defer func() { exitFunc = oldExit; recover() }()
+	defer func() { exitFunc = oldExit; _ = recover() }()
 	return f()
 }
 

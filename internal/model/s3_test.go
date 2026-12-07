@@ -17,8 +17,12 @@ func TestCleanupLocalModelCache(t *testing.T) {
 	dir := t.TempDir()
 	f1 := filepath.Join(dir, "model1.onnx")
 	f2 := filepath.Join(dir, "model2.onnx")
-	os.WriteFile(f1, []byte("test1"), 0644)
-	os.WriteFile(f2, []byte("test2"), 0644)
+	if err := os.WriteFile(f1, []byte("test1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f2, []byte("test2"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	keep := map[string]struct{}{f1: {}}
 	if err := CleanupLocalModelCache(dir, keep); err != nil {
 		t.Fatalf("unexpected error: %v", err)

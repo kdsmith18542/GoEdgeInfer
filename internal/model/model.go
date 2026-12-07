@@ -75,10 +75,9 @@ func NewModelManagerWithDownloader(d ModelDownloader) *ModelManager {
 // Add version argument
 // Accepts optional tracer for observability
 func (m *ModelManager) LoadModel(id, version, path string, inputShape, outputShape []int, metadata map[string]interface{}, tracer trace.Tracer) (*Model, error) {
-	ctx := context.Background()
 	var span trace.Span
 	if tracer != nil {
-		ctx, span = tracer.Start(ctx, "ModelManager.LoadModel", trace.WithAttributes(
+		_, span = tracer.Start(context.Background(), "ModelManager.LoadModel", trace.WithAttributes(
 			attribute.String("model_id", id),
 			attribute.String("version", version),
 			attribute.String("path", path),
@@ -198,10 +197,9 @@ func (m *ModelManager) GetModel(id, version string) (*Model, bool) {
 // UnloadModel removes a loaded model by ID and optional version
 // Accepts optional tracer for observability
 func (m *ModelManager) UnloadModel(id, version string, tracer trace.Tracer) error {
-	ctx := context.Background()
 	var span trace.Span
 	if tracer != nil {
-		ctx, span = tracer.Start(ctx, "ModelManager.UnloadModel", trace.WithAttributes(
+		_, span = tracer.Start(context.Background(), "ModelManager.UnloadModel", trace.WithAttributes(
 			attribute.String("model_id", id),
 			attribute.String("version", version),
 		))

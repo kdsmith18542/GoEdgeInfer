@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"image"
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
@@ -38,14 +37,17 @@ func (e *TFLiteEngine) Close() error {
 	defer e.mu.Unlock()
 
 	// Unload all models to clean up resources
+	var firstErr error
 	for modelID := range e.models {
-		e.unloadModel(modelID)
+		if err := e.unloadModel(modelID); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
 
 	// Clear the models map
 	e.models = make(map[string]*TFLiteModel)
 
-	return nil
+	return firstErr
 }
 
 // unloadModel unloads a model without acquiring a lock
@@ -127,55 +129,6 @@ func (e *TFLiteEngine) UnloadModel(modelID, version string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.unloadModel(modelID)
-}
-
-// preprocessImage preprocesses an image for inference (mock implementation)
-func preprocessImage(img image.Image, size int) ([]float32, error) {
-	// In a real implementation, we would resize and normalize the image
-	// For the mock implementation, we'll just return a zero tensor of the expected size
-	inputData := make([]float32, 1*size*size*3) // Assuming RGB input
-	return inputData, nil
-}
-
-// getTopNResults returns the top N results from the model output
-func getTopNResults(output []float32, labels []string, topN int) []map[string]interface{} {
-	if len(output) == 0 || len(labels) == 0 {
-		return nil
-	}
-
-	// Create a slice of indices and sort by score
-	indices := make([]int, len(output))
-	for i := range indices {
-		indices[i] = i
-	}
-
-	// Sort indices by score in descending order
-	for i := 0; i < len(indices); i++ {
-		for j := i + 1; j < len(indices); j++ {
-			if output[indices[i]] < output[indices[j]] {
-				indices[i], indices[j] = indices[j], indices[i]
-			}
-		}
-	}
-
-	// Get top N results
-	results := make([]map[string]interface{}, 0, topN)
-	for i := 0; i < topN && i < len(indices); i++ {
-		idx := indices[i]
-		label := ""
-		if idx < len(labels) {
-			label = labels[idx]
-		} else {
-			label = fmt.Sprintf("Class %d", idx)
-		}
-
-		results = append(results, map[string]interface{}{
-			"label": label,
-			"score": output[idx],
-		})
-	}
-
-	return results
 }
 
 // Predict performs mock inference using the TFLite model

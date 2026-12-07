@@ -60,13 +60,6 @@ func (m *errorEngine) UnloadModelWithTracing(_, _ string, _ trace.Tracer) error 
 	return nil
 }
 
-type mockPipeline struct {
-	processing.Pipeline
-	err error
-}
-
-func (b *mockPipeline) Run(input interface{}) (interface{}, error) { return nil, b.err }
-
 type errorPipeline struct{}
 
 func (e *errorPipeline) Run(input interface{}) (interface{}, error) {

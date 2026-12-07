@@ -29,14 +29,14 @@ func (s *sessionSlot) destroy() {
 		return
 	}
 	if s.session != nil {
-		s.session.Destroy()
+		_ = s.session.Destroy()
 		s.session = nil
 	}
 	for _, t := range s.inputs {
-		t.Destroy()
+		_ = t.Destroy()
 	}
 	for _, t := range s.outputs {
-		t.Destroy()
+		_ = t.Destroy()
 	}
 	s.inputs = nil
 	s.outputs = nil
@@ -279,7 +279,7 @@ func buildSessionOpts() (*ort.SessionOptions, error) {
 	cudaOpts, err := ort.NewCUDAProviderOptions()
 	if err != nil {
 		logging.Warn("Failed to create CUDA provider options, falling back to CPU", "error", err)
-		sessionOpts.Destroy()
+		_ = sessionOpts.Destroy()
 		return nil, nil
 	}
 	updateMap := map[string]string{
@@ -287,17 +287,17 @@ func buildSessionOpts() (*ort.SessionOptions, error) {
 	}
 	if err := cudaOpts.Update(updateMap); err != nil {
 		logging.Warn("Failed to update CUDA provider options, falling back to CPU", "error", err)
-		cudaOpts.Destroy()
-		sessionOpts.Destroy()
+		_ = cudaOpts.Destroy()
+		_ = sessionOpts.Destroy()
 		return nil, nil
 	}
 	if err := sessionOpts.AppendExecutionProviderCUDA(cudaOpts); err != nil {
 		logging.Warn("Failed to append CUDA execution provider, falling back to CPU", "error", err)
-		cudaOpts.Destroy()
-		sessionOpts.Destroy()
+		_ = cudaOpts.Destroy()
+		_ = sessionOpts.Destroy()
 		return nil, nil
 	}
-	cudaOpts.Destroy()
+	_ = cudaOpts.Destroy()
 	logging.Info("Enabled CUDA execution provider", "device_id", config.AppConfig.ExecutionProvider.DeviceID)
 	return sessionOpts, nil
 }
@@ -314,7 +314,7 @@ func createSessionSlot(modelPath string, inputNames, outputNames []string,
 		if err != nil {
 			for _, prev := range inputs {
 				if prev != nil {
-					prev.Destroy()
+					_ = prev.Destroy()
 				}
 			}
 			return nil, fmt.Errorf("failed to create input tensor %q: %w", inputNames[i], err)
@@ -326,12 +326,12 @@ func createSessionSlot(modelPath string, inputNames, outputNames []string,
 		if err != nil {
 			for _, prev := range inputs {
 				if prev != nil {
-					prev.Destroy()
+					_ = prev.Destroy()
 				}
 			}
 			for _, prev := range outputs {
 				if prev != nil {
-					prev.Destroy()
+					_ = prev.Destroy()
 				}
 			}
 			return nil, fmt.Errorf("failed to create output tensor %q: %w", outputNames[i], err)
@@ -342,10 +342,10 @@ func createSessionSlot(modelPath string, inputNames, outputNames []string,
 	session, err := ort.NewAdvancedSession(modelPath, inputNames, outputNames, inputs, outputs, sessionOpts)
 	if err != nil {
 		for _, t := range inputs {
-			t.Destroy()
+			_ = t.Destroy()
 		}
 		for _, t := range outputs {
-			t.Destroy()
+			_ = t.Destroy()
 		}
 		return nil, fmt.Errorf("failed to create ONNX AdvancedSession: %w", err)
 	}

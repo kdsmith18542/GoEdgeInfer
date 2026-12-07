@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"strconv"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -18,8 +20,12 @@ func RequestIDMiddleware() gin.HandlerFunc {
 		if requestID == "" {
 			// Generate a random 16-byte ID
 			buf := make([]byte, 8)
-			rand.Read(buf)
-			requestID = hex.EncodeToString(buf)
+			if _, err := rand.Read(buf); err != nil {
+				// crypto/rand failing is fatal-level; still give the request an ID.
+				requestID = strconv.FormatInt(time.Now().UnixNano(), 16)
+			} else {
+				requestID = hex.EncodeToString(buf)
+			}
 		}
 
 		// Set the request ID in the context
