@@ -18,6 +18,7 @@ import (
 	"github.com/kdsmith18542/GoEdgeInfer/internal/processing"
 	"github.com/kdsmith18542/GoEdgeInfer/internal/worker"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 	"go.uber.org/zap"
 )
 
@@ -77,7 +78,7 @@ func (m *mockModelManager) UnloadModel(ctx context.Context, modelID, version str
 
 func newTestAPI(engine inference.Engine, workerPool *worker.WorkerPool, pipeline *processing.Pipeline) *API {
 	mockMgr := &mockModelManager{}
-	apiInstance := NewAPI(engine, workerPool, mockMgr, trace.NewNoopTracerProvider().Tracer("test"), zap.NewNop())
+	apiInstance := NewAPI(engine, workerPool, mockMgr, noop.NewTracerProvider().Tracer("test"), zap.NewNop())
 	apiInstance.pipeline = pipeline
 	return apiInstance
 }

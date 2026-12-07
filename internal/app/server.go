@@ -198,7 +198,7 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create logger: %w", err)
 	}
-	defer logger.Sync()
+	defer func() { _ = logger.Sync() }()
 
 	logging.Info("Initializing ONNX Runtime inference engine...")
 	engine, err := inference.NewONNXRuntimeEngine()
@@ -224,7 +224,7 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create logger: %w", err)
 	}
-	defer logger.Sync()
+	defer func() { _ = logger.Sync() }()
 
 	// Create API instance with all required dependencies
 	apiInstance := api.NewAPI(engine, workerPool, modelMgr, tracer, logger)

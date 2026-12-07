@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/model"
-	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func makeTestModel(id, version string) *model.Model {
@@ -39,7 +39,9 @@ func TestBaseEngine_ModelLifecycle(t *testing.T) {
 func TestBaseEngine_Predict_NotImplemented(t *testing.T) {
 	eng := NewBaseEngine()
 	m := makeTestModel("m2", "v2")
-	eng.LoadModel(m)
+	if err := eng.LoadModel(m); err != nil {
+		t.Fatal(err)
+	}
 	_, err := eng.Predict(context.Background(), "m2", "v2", "input")
 	if err != ErrNotImplemented {
 		t.Errorf("Predict should return ErrNotImplemented, got %v", err)
@@ -57,7 +59,9 @@ func TestBaseEngine_BatchPredict_NotImplemented(t *testing.T) {
 func TestBaseEngine_ListModels(t *testing.T) {
 	eng := NewBaseEngine()
 	m := makeTestModel("m3", "v3")
-	eng.LoadModel(m)
+	if err := eng.LoadModel(m); err != nil {
+		t.Fatal(err)
+	}
 	models := eng.ListModels()
 	if len(models) != 1 || models[0] != "m3:v3" {
 		t.Errorf("ListModels got %v", models)
@@ -67,7 +71,9 @@ func TestBaseEngine_ListModels(t *testing.T) {
 func TestBaseEngine_GetModelInfo(t *testing.T) {
 	eng := NewBaseEngine()
 	m := makeTestModel("m4", "v4")
-	eng.LoadModel(m)
+	if err := eng.LoadModel(m); err != nil {
+		t.Fatal(err)
+	}
 	got, err := eng.GetModelInfo("m4", "v4")
 	if err != nil || got == nil {
 		t.Errorf("GetModelInfo should return model, got %v, %v", got, err)
@@ -99,7 +105,7 @@ func TestBaseEngine_LoadUnloadModelWithTracing(t *testing.T) {
 	defer os.Remove(tmpfile.Name())
 	m := makeTestModel("m6", "v6")
 	m.Path = tmpfile.Name()
-	tracer := trace.NewNoopTracerProvider().Tracer("")
+	tracer := noop.NewTracerProvider().Tracer("")
 	if err := eng.LoadModelWithTracing(m, tracer); err != nil {
 		t.Errorf("LoadModelWithTracing failed: %v", err)
 	}

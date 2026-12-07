@@ -17,12 +17,29 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Generate protobuf code
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q protobuf-compiler
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.6
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+          go generate ./proto/
+
       - name: Install ONNX Runtime
         run: |
           curl -sSL "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-x64-${ORT_VERSION}.tgz" -o /tmp/ort.tgz
           mkdir -p "$HOME/onnxruntime"
           tar -xzf /tmp/ort.tgz -C "$HOME/onnxruntime"
           echo "ORT_LIB_PATH=$HOME/onnxruntime/onnxruntime-linux-x64-${ORT_VERSION}/lib/libonnxruntime.so" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Create the ONNX test model (testdata/ is gitignored)
+        run: |
+          pip install --quiet onnx==1.17.0 numpy
+          python scripts/create_test_model.py
 
       - name: No private keys in tree
         run: |

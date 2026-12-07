@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/model"
-	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 func getTestModelPath(t *testing.T) string {
@@ -122,7 +122,7 @@ func TestONNXRuntimeEngine_UnloadModelWithTracing(t *testing.T) {
 		t.Skip("ONNX runtime not available")
 	}
 	defer engine.Close()
-	tracer := trace.NewNoopTracerProvider().Tracer("")
+	tracer := noop.NewTracerProvider().Tracer("")
 	m := &model.Model{ID: "test", Path: getTestModelPath(t)}
 	err = engine.LoadModelWithTracing(m, tracer)
 	if err != nil {

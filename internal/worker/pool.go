@@ -10,6 +10,7 @@ import (
 	"github.com/kdsmith18542/GoEdgeInfer/pkg/metrics"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 // Task represents an inference task
@@ -33,7 +34,6 @@ type PipelineRunner interface {
 // If persistentQueue is non-nil, tasks are persisted to disk.
 type WorkerPool struct {
 	tasks           chan Task
-	wg              sync.WaitGroup
 	ctx             context.Context
 	cancel          context.CancelFunc
 	engine          inference.Engine
@@ -48,7 +48,7 @@ func NewWorkerPool(engine inference.Engine, numWorkers int, queue *persistence.P
 	ctx, cancel := context.WithCancel(context.Background())
 
 	if tracer == nil {
-		tracer = trace.NewNoopTracerProvider().Tracer("")
+		tracer = noop.NewTracerProvider().Tracer("")
 	}
 	pool := &WorkerPool{
 		tasks:           make(chan Task, 100), // Buffer up to 100 tasks
