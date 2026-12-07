@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/model"
-	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 )
 
