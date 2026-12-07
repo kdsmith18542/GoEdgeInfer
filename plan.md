@@ -244,9 +244,10 @@ multi-tenant inference attacks, registry poisoning) adds the following
 items to A.5. The theme: model files are untrusted native-code inputs, and
 the registry and tenant boundaries must hold even when a model is hostile.
 
-- **ONNX Runtime floor ≥1.27.0, bumped monthly.** Phrack (Nov 2026)
-  disclosed a sparse-tensor external-data read during `Load()` before path
-  validation, plus a backdoor token-exfiltration path — fixed in 1.27.0.
+- **ONNX Runtime floor ≥1.27.0, bumped monthly.** ORT read sparse-tensor
+  external data during `Load()` without the path-containment check dense
+  tensors already had (microsoft/onnxruntime#28408, first released in
+  1.27.0).
   The external-data traversal family (CVE-2025-51480, CVE-2026-34447,
   CVE-2026-27489, CVE-2026-34445) and shape-inference bugs (a 255-byte
   model triggers a heap OOB read; a negative `num_scan_inputs` passes
@@ -314,7 +315,7 @@ these fails the spike even if it passes the build matrix.
   (unbounded `general.alignment` overflow — bites 32-bit ARM edge targets —
   1 GiB caps, unchecked enum casts).
 - The ggml RPC backend is compiled out or never started: it is an
-  unauthenticated RCE surface (CVE-2026-137567 / GHSA-j8rj-fmpv-wcxw,
+  unauthenticated RCE surface (CVE-2026-137567 / GHSA-8fqh-8p37-cc5h,
   CVSS 9.8).
 - The sidecar (if chosen) listens on loopback or a Unix socket only, and
   the Go gateway owns all auth — native server surfaces are never exposed
