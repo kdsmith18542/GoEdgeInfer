@@ -400,7 +400,7 @@ func (e *ONNXRuntimeEngine) LoadModel(m *model.Model) error {
 		return err
 	}
 	if sessionOpts != nil {
-		defer sessionOpts.Destroy()
+		defer func() { _ = sessionOpts.Destroy() }()
 	}
 
 	n := sessionPoolSize()
