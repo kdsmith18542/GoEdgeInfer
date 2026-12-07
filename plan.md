@@ -1,7 +1,11 @@
 # GoEdgeInfer — Build Plan
 
 Date: 2026-10-13. Author: Keith, with review by Muse.
-Status: Phase A complete (2026-10-14). Phase B not started.
+Status: Phase A shipped (2026-10-14). Phase B not started.
+Revised 2026-12-07: December verification at HEAD found three Phase A claims
+that do not hold (see Phase A.5); a hardening phase is inserted before B, and
+the platform position is made explicit. Original text preserved; corrections
+are dated.
 
 ## North star
 
@@ -27,6 +31,13 @@ docs as suspect until Phase A7):
 - `internal/model/model.go` — `ModelManager` with SHA256 integrity check and
   ECDSA signature verification on load; S3/MinIO download support; versioned
   model keys (`id:version`).
+  **Correction (2026-12-07, verified at HEAD):** signature verification does
+  not run in production. The RSA-PSS verifier in `internal/security` is
+  constructed only in its own test; `ModelManager`'s ECDSA branch depends on
+  metadata that no non-test code sets. Two contradictory verifiers exist and
+  neither executes. Worse, `LoadModel` registers the model and logs success
+  *before* verification and never deregisters on failure, so a
+  failed-verification model stays retrievable. Fixed in Phase A.5.
 - `internal/worker/pool.go` + `internal/persistence/queue.go` — goroutine worker
   pool with BadgerDB persistent queue and startup recovery.
 - `internal/api/` (gin), `internal/grpcapi/`, `internal/middleware/` (API key,
@@ -161,6 +172,72 @@ list-models` (and every other command) succeeds against a live server.
 
 ---
 
+## Phase A.5 — December 2026 hardening (inserted 2026-12-07, ~1 week)
+
+Phase A shipped, but verification at HEAD (2026-12-04/05) found that three of
+its acceptance claims do not hold. Do not start Phase B on a red base.
+
+### A5.1 CI repair (P0)
+
+`.gitignore` ignores `*.pb.go`; `proto/` ships only `infer.proto`; `ci.yml`
+has no protoc step. A clean checkout cannot typecheck, so CI (and both
+Docker builds, which share the hole) cannot go green — the Cross-cutting CI
+requirement below is currently fiction, and A2's "fresh clone → docker build"
+acceptance fails with it.
+
+Fix: generate proto stubs in CI and in the Dockerfile (pinned protoc +
+plugins), or commit the stubs and drop the gitignore lines. Either path is
+fine; pick one and make local, CI, and Docker agree.
+
+Acceptance: fresh clone → CI green (vet, lint, `go test -race ./...`) →
+`docker build` serves the test model. No local codegen step required.
+
+### A5.2 Security consolidation (P0)
+
+One verifier, wired, verify-before-register:
+
+- Wire the RSA-PSS verifier (`internal/security`) into `ModelManager`:
+  verify signature *before* registering the model; on failure, nothing is
+  retrievable. Add the regression test that would have caught the
+  register-before-verify defect.
+- Delete the dead ECDSA verifier in `internal/model/model.go` and correct
+  the ten documentation sites that claim ECDSA verification.
+- Decide the RSA key-size floor (2048 vs 3072; 3072 unless a deployed
+  model-signing key is 2048-bit) and enforce it.
+
+Acceptance: a model with a bad signature fails to load *and* is absent from
+the registry afterward, proven by test; exactly one verifier exists in the
+tree; docs match code.
+
+### A5.3 Post-quantum TLS readiness (P1)
+
+`go.mod` pins the 1.23 line, which keeps Go's post-quantum TLS defaults off:
+the server does not negotiate `X25519MLKEM768`. Bump the go line to current
+(1.27 at time of writing) so hybrid ML-KEM key exchange is on by default.
+This is both hygiene and positioning: the CNSA 2.0 gate (2027-01-01) makes
+PQ-ready TLS a checkbox regulated buyers ask about, and "PQ-ready edge
+inference" is a differentiator no GPU-cloud reseller leads with.
+
+Acceptance: a TLS handshake test against the built server negotiates
+`X25519MLKEM768` (curveID 4588); `go test -race ./...` green on the new line.
+
+### A5.4 SECURITY.md correction (P1)
+
+The TLS files deleted in A3 were placeholders (139-byte cert containing
+`randomtestservercertforblueprintdocsonly`), never usable keys. SECURITY.md's
+"committed in 2026-05 and rotated" is wrong on both halves — the commit was
+the 2025-07 initial commit, and nothing needed rotating. Correct the record
+once the owner confirms no real key was ever deployed from those paths
+outside the repo. History rewrite is cosmetic; skip it.
+
+### A5.5 Lint gating decision (P2)
+
+Decide whether push-to-master lint gates merges (with `--new-from-rev` so
+pre-existing findings don't block). Record the decision here either way;
+an undecided gate is how A5.1 happened.
+
+---
+
 ## Phase B — Market relevance (target: 8–10 weeks solo)
 
 ### B1. GGUF / llama.cpp backend (highest leverage)
@@ -168,6 +245,14 @@ list-models` (and every other command) succeeds against a live server.
 New file: `internal/inference/gguf_engine.go` implementing the existing
 `Engine` interface via Go llama.cpp bindings (evaluate `go-llama.cpp` options;
 pick the one with prebuilt binaries to avoid CGo hell for users).
+
+**Spike first (added 2026-12-07):** B1's risk is the binding, not the engine.
+Timebox a 3-day evaluation spike with a build-matrix test (linux/amd64 +
+linux/arm64, clean-machine build, static-ish binary story). Kill criterion:
+if no binding passes the matrix in 3 days, do not sink Phase B into cgo —
+ship a `llama-server` sidecar behind the same `Engine` interface instead
+(process isolation, HTTP to localhost). The interface exists precisely so
+this substitution is cheap; use it.
 
 Why first in Phase B: the edge-LLM world runs on GGUF. Without this, the
 server speaks ONNX/TFLite while the market moved on. This is also where the
@@ -197,6 +282,17 @@ config; falls back to immediate execution under low load.
 Acceptance: benchmark — 8 concurrent clients show ≥4× throughput vs
 sequential at p99 latency within SLO.
 
+**Scope gate (added 2026-12-07):** fused batching only helps models with a
+dynamic batch axis. Current tensors are preallocated from declared dimensions
+with exact-size matching, so B3 requires dynamic-axis detection and tensor
+rework — and pays off only for dynamic-axis models. The GGUF path gets
+continuous batching from llama.cpp via B1, so B3's remaining scope is the
+ONNX path. Gate: B3 starts only when a dynamic-axis model is actually in the
+registry and someone is serving it; the acceptance benchmark must use one.
+Until then, `PredictSequential` (A5) is the honest state and B3 waits —
+building batching for models nobody runs is Phase B's easiest way to burn
+three weeks.
+
 ### B4. Model registry UX
 
 `goedgeinferctl` + API: `pull` from Hugging Face (GGUF) as well as S3;
@@ -223,8 +319,48 @@ After B1+B2+B6, answer with measurements, not vibes:
 2. Does the OpenAI-compat API actually work against 3+ real clients
    (SDK, Open WebUI, one IDE plugin)? If integration keeps breaking, the
    compatibility story is fiction.
+3. **Cost gate (added 2026-12-07):** what is $/Mtok on reference hardware
+   vs the GPU-cloud reference price for the same model class? The wedge is
+   cost, not features — if the number isn't visibly better, the positioning
+   page (C5) has nothing to say. Publish the comparison in B6 either way.
+4. **External-user gate (added 2026-12-07):** ≥3 external users running
+   B1+B2 self-hosted (not friends doing favors — people with a workload)
+   before Phase C metering work begins. Metering built for zero users is
+   speculative; three real deployments will also surface the integration
+   bugs gate 2 can't.
 
-If either gate fails, do not proceed to Phase C. Fix, narrow scope, or shelve.
+If any gate fails, do not proceed to Phase C. Fix, narrow scope, or shelve.
+
+---
+
+## Platform position (added 2026-12-07)
+
+GoEdgeInfer does not have to win as a standalone inference server. Its
+strongest position is as the **inference data plane** in a verifiable-agent
+platform: an agent gateway/sandbox (policy enforcement, isolated execution,
+signed audit log) in front, GoEdgeInfer serving models behind it, and node
+readiness attestation (nodeproof) proving a customer's edge nodes are fit
+before inference is routed to them. Each layer sells the others: the gateway
+needs a metered inference backend it can account for; GoEdgeInfer gains a
+distribution channel that isn't "another OpenAI-compatible server."
+
+Design consequences — cheap now, expensive later:
+
+- **Metering emits evidence.** Usage records are signed receipts
+  (Ed25519, hash-chained per tenant), not just rows in a database. A gateway
+  or auditor can verify "this tenant consumed N tokens" without trusting
+  our database. This changes C1's design, not its size.
+- **Control plane / data plane split.** Registry, tenancy, billing, and
+  policy are hostable by us; inference runs on customer hardware and
+  *reports* usage up via signed receipts. The core model needs no hardware
+  rental — rental appears only in the optional hosted tier (C4), and there
+  it's CPU instances for quantized models, not a GPU fleet.
+- **Node onboarding hook.** Accept a nodeproof-style readiness report at
+  node registration; refuse or flag nodes that fail policy. Attestation
+  becomes part of the product story, not an afterthought.
+
+None of this changes Phase B's build order. It changes what B2/C1 must not
+paint into a corner.
 
 ---
 
@@ -237,6 +373,15 @@ Only after the B-gate passes.
 Per-API-key usage accounting: tokens in/out, requests, compute-ms. SQLite by
 default (single binary story), Postgres optional. `GET /v1/usage` per key.
 This is the foundation everything else bills against.
+
+**Design for reporting, not just counting (added 2026-12-07):** in the
+control-plane/data-plane split, customer-run nodes report usage; they are
+not trusted to count honestly, and we are not trusted to count for them.
+Each node emits signed, hash-chained usage receipts (per Platform position);
+the control plane verifies chains and bills from receipts. Server-side
+counting remains as the hosted-tier path, feeding the same receipt format.
+Building receipts first costs little; retrofitting them onto a counter
+table costs a migration and a trust argument.
 
 ### C2. Billing: Stripe + BTCPay
 
@@ -285,6 +430,8 @@ Either find the channel or shelve.
 
 ## Estimates
 
-Solo, focused work: A = 2–3 weeks, B = 8–10 weeks, C = 6–8 weeks →
-~4–6 months to a revenue-capable beta. Out-of-pocket until C4: ~$0
-(domain + one VPS you likely already have). C4 adds ~$10–20/mo infra.
+Solo, focused work: A = 2–3 weeks (shipped), A.5 = ~1 week, B = 8–10 weeks,
+C = 6–8 weeks → ~4–6 months to a revenue-capable beta. Out-of-pocket until
+C4: ~$0 (domain + one VPS you likely already have). C4 adds ~$10–20/mo
+infra. B1's binding spike is the estimate's main risk; the sidecar fallback
+caps it at days, not weeks.
