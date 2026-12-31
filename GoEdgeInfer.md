@@ -75,9 +75,10 @@ Current code:
   `scripts/schema_eval_cases_catalog.jsonl`.
 
 Measured footprint: Qwen3.5-0.8B ~1.0→1.2 GiB llama-server RSS (ctx 2–4K);
-SmolLM2-135M ~0.46→0.53 GiB; LFM3-1.7B ~1.86→1.97 GiB. Native tools:
-Qwen 22-case 21/22 and 50-case 47/50, LFM3 22/22; Smol constrained 6/22.
-104-tool catalog through gateway `--max-tools 8`: 5/5.
+SmolLM2-135M ~0.46→0.57 GiB; LFM3-1.7B ~1.86→1.98 GiB. Native tools:
+Qwen 22-case 21/22 and 50-case 47/50; LFM3 22-case 22/22 and 50-case 50/50.
+Smol constrained 22-case 6/22 and 50-case 12/50. 104-tool catalog through
+gateway `--max-tools 8`: 5/5.
 
 ## Existing pre-pivot core (still in tree, to simplify around pivot)
 

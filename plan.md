@@ -86,7 +86,10 @@ orchestration, training foundation models.
   1204 MiB, peak Tctl 69 °C; failures were 3 no-tool-call cases
   (`required_arg_inference`, `bool_and_int_inventory`, `update_order_items`).
   104-tool catalog through `edgegateway --max-tools 8` (Qwen native): 5/5,
-  p95 2.64s, RSS peak 1124 MiB, 68 °C. Test enforces 50 unique cases parse.
+  p95 2.64s, RSS peak 1124 MiB, 68 °C. Same 50 cases: LFM3-1.7B raw native
+  50/50 (100%, p95 9089ms, RSS peak 1975.8 MiB, 73 °C); SmolLM2-135M
+  constrained JSON 12/50 (24.0%, p95 1327ms, RSS peak 570.4 MiB, 58 °C). Test
+  enforces 50 unique cases parse.
 - Gateway policy: `DirectResponse` verbatim value-copy, `RequireApproval` /
   `--approval-tools` escalation header, `MaxTools`/`--max-tools` lexical tool
   retrieval for large catalogs (104-tool Qwen smoke 5/5 at top-8), custom

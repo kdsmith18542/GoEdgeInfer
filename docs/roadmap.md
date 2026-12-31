@@ -55,7 +55,9 @@
     JSON errors before streaming.
   - Eval expanded to 50 cases (20 harder nested-array/object, enum, precision,
     multi-tool restraint, extraction cases): Qwen3.5-0.8B raw native 47/50
-    (94.0%, p95 3.12s, RSS peak 1.20 GiB, 69 °C); 104-tool catalog through
+    (94.0%, p95 3.12s, RSS peak 1.20 GiB, 69 °C); LFM3-1.7B raw native 50/50
+    (100%, p95 9.09s, RSS peak 1.98 GiB, 73 °C); SmolLM2-135M constrained 12/50
+    (24%, p95 1.33s, RSS peak 570 MiB, 58 °C). 104-tool catalog through
     gateway `--max-tools 8`: 5/5 (p95 2.64s, RSS peak 1.12 GiB, 68 °C).
   - Docs/API accuracy: `/api/v1/models` now engine-backed (no placeholder
     list); versioned model unload honors `:version`; CLI `reload` targets the
@@ -72,9 +74,9 @@
 - **Grounding beyond token presence:** current opt-in verification is a
   heuristic fact-token check; semantic entailment, field-level policy, and
   broader reliability evidence for corrected answers remain future work.
-- Broaden eval evidence further (LFM3/Smol on harder set, adversarial
-  retrieval at larger catalogs, semantic grounding checks); 50-case and
-  104-tool catalog runs now exist.
+- Broaden eval evidence further (adversarial retrieval at larger catalogs,
+  semantic grounding checks); 50-case runs for Qwen/LFM3/Smol and 104-tool
+  catalog now exist.
 - Improve repair strategy (constrained retry/stronger feedback); current
   repair loop did not materially help.
 - True token-incremental streaming for tool-mode final answers (current

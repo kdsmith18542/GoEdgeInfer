@@ -70,8 +70,11 @@ selectively.
 Expanded 50-case eval (adds nested objects/arrays, enums, precision, multi-tool
 restraint, and extraction cases): Qwen3.5-0.8B raw native **47/50 (94.0%)**,
 p95 3.12 s, RSS peak 1.20 GiB, peak 69 °C; all 3 misses were no-tool-call
-restraint/inference cases. The 104-tool catalog run through `edgegateway
---max-tools 8` scored **5/5** (p95 2.64 s, RSS peak 1.12 GiB, 68 °C).
+restraint/inference cases. On the same 50 cases, LFM3-1.7B raw native scored
+**50/50 (100%)** (p95 9.09 s, RSS peak 1.98 GiB, 73 °C) and SmolLM2-135M
+constrained JSON scored **12/50 (24%)** (p95 1.33 s, RSS peak 570 MiB, 58 °C).
+The 104-tool catalog run through `edgegateway --max-tools 8` scored **5/5**
+(p95 2.64 s, RSS peak 1.12 GiB, 68 °C).
 
 Multi-turn tool-result follow-up eval (5 cases): Qwen3.5-0.8B native **4/5**;
 the miss ignored a tool-provided "60 second TTL" fact and answered from general
