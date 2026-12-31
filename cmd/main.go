@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/app"
+	"github.com/kdsmith18542/GoEdgeInfer/internal/inference"
 	"github.com/kdsmith18542/GoEdgeInfer/pkg/logging"
 )
 
@@ -29,5 +30,18 @@ func Run(exitFunc func(int)) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--model-worker" {
+		in := os.NewFile(3, "model-worker-in")
+		out := os.NewFile(4, "model-worker-out")
+		if in == nil || out == nil {
+			logging.Error("model worker requires protocol file descriptors 3 and 4")
+			os.Exit(2)
+		}
+		if err := inference.RunSubprocessWorker(in, out); err != nil {
+			logging.Error("model worker failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 	Run(os.Exit)
 }

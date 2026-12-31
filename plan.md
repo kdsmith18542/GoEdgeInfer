@@ -101,7 +101,14 @@ orchestration, training foundation models.
   `--token` / `GOEDGEINFER_TOKEN` sends `Authorization: Bearer` for management
   endpoints when JWT is enabled (tested). Cleanup: removed stale
   `.github/chatmodes` files; default `configs/config.yaml` ships empty pipeline
-  (shared pre/post list previously errored on ordinary models).
+  (shared pre/post list previously errored on ordinary models). Model worker
+  isolation: opt-in `execution_provider.isolation: subprocess` runs ONNX work
+  in a separate `--model-worker` process over private pipe fds 3/4 (multiplexed
+  gob, concurrent Predict, context cancel), child sets Linux no_new_privs,
+  parent uses Pdeathsig + process-group kill, failures contained with respawn;
+  unit tests cover roundtrip/errors/concurrency/crash/respawn/close and real
+  ONNX subprocess smoke passed. Process isolation only (same OS user/filesystem;
+  namespaces/seccomp/Landlock future).
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`
@@ -249,5 +256,8 @@ delegates to engine, versioned unload honors `:version`, CLI `reload` hits
 `.sig`, traversal/duplicate/unknown-field rejection, `require_manifest`
 option, legacy `.sig` fallback) verified before registration with tests;
 `GOVERNANCE.md` documents scope, maintainership, contribution/security/release
-and model-license policies. Still open from A5.6: model worker isolation,
-Docker image build verification on a Docker host; docs must match code.
+and model-license policies; opt-in process-isolated model worker
+(`execution_provider.isolation: subprocess`) implemented with child hardening
+and crash containment. Still open from A5.6: Docker image build verification on
+a Docker host and stronger kernel-level sandboxing beyond process isolation;
+docs must match code.

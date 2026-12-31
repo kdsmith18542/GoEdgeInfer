@@ -84,7 +84,9 @@ gateway `--max-tools 8`: 5/5.
 ## Existing pre-pivot core (still in tree, to simplify around pivot)
 
 - `internal/inference`: ONNX Runtime (session pool, dtypes, multi-input),
-  TFLite cgo/mock.
+  opt-in subprocess-isolated model worker (`execution_provider.isolation:
+  subprocess`; gob RPC over private pipes, no_new_privs/Pdeathsig/process-group
+  kill, crash containment/respawn), TFLite cgo/mock.
 - `internal/model`: version registry/SHA256/S3 download; RSA-PSS SHA-256 model
   signature verification wired before registration when enabled (public key
   ≥3072 bits; signed directory `manifest.json` + `.sig` or legacy `<path>.sig`,

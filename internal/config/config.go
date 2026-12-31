@@ -48,8 +48,9 @@ type Config struct {
 		RequireScope string `mapstructure:"require_scope"`
 	} `mapstructure:"jwt"`
 	ExecutionProvider struct {
-		Type     string `mapstructure:"type"`
-		DeviceID int    `mapstructure:"device_id"`
+		Type      string `mapstructure:"type"`
+		DeviceID  int    `mapstructure:"device_id"`
+		Isolation string `mapstructure:"isolation"`
 	} `mapstructure:"execution_provider"`
 	ONNXRuntime struct {
 		LibPath         string `mapstructure:"lib_path"`
@@ -83,6 +84,7 @@ func Load() *Config {
 	v.SetDefault("logging.level", "info")
 	v.SetDefault("execution_provider.type", "cpu")
 	v.SetDefault("execution_provider.device_id", 0)
+	v.SetDefault("execution_provider.isolation", "inprocess")
 	v.SetDefault("onnxruntime.lib_path", "")
 	v.SetDefault("onnxruntime.session_pool_size", 0)
 

@@ -151,9 +151,10 @@ Custom tool handlers can be embedded via `gateway.RegisterTool` and return
   escalation, opt-in grounding verification with fail-closed 422, SSE
   streaming, and `tool_choice` enforcement (`docs/gateway.md`).
 - **Existing core (pre-pivot, still present):** ONNX Runtime engine with
-  session pool/quantized dtypes/multi-input; TFLite cgo/mock engines; HTTP
-  `/api/v1` + gRPC; API-key/JWT/RBAC middleware; Prometheus metrics;
-  `goedgeinferctl`. Some pre-pivot code has known gaps documented in
+  session pool/quantized dtypes/multi-input, plus opt-in subprocess-isolated
+  model worker (`execution_provider.isolation: subprocess`); TFLite cgo/mock
+  engines; HTTP `/api/v1` + gRPC; API-key/JWT/RBAC middleware; Prometheus
+  metrics; `goedgeinferctl`. Some pre-pivot code has known gaps documented in
   `docs/API.md` and `plan.md`.
 
 ## Explicit non-goals
