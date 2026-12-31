@@ -1,7 +1,10 @@
 # Architecture
 
-> Status review 2026-12-30: this file reflects the code at HEAD, including
-> known gaps that are tracked in `plan.md` Phase A.5.
+> Status review 2026-12-30; updated 2026-12-31 for the FOSS pivot. This file
+> describes the existing pre-pivot server code (still in the tree). The current
+> product direction is the schema-native edge structured/tool-calling gateway
+> (`internal/schema`, `cmd/schemaeval`); see `README.md` and `plan.md`. The old
+> billing/payment/metering direction is removed.
 
 ## Component map (as built)
 
@@ -44,7 +47,7 @@ Notes:
 - `SetupRoutes` applies the API-key middleware globally except `/health` and
   `/metrics`; `/api/v1/public/health` therefore requires an API key too.
 - Rate limiting is a process-wide token bucket (10 rps / burst 20), not
-  per-key. Per-key limits/quotas are Phase C3.
+  per-key. Per-key limits are not implemented (and are not a billing feature).
 - The app currently wires `persistence.NewPersistentQueue` and passes it to
   the worker pool unconditionally on every request. The `queue.mode`
   realtime/durable pivot is documented and planned (plan.md B5) but **not

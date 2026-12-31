@@ -4,150 +4,119 @@
 [![Security](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/security.yml/badge.svg?branch=master)](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/security.yml)
 [![CodeQL](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/codeql.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Go Version](https://img.shields.io/github/go-mod/go-version/kdsmith18542/GoEdgeInfer)](go.mod)
 
-A metered, multi-tenant inference server for quantized small models on
-CPU-only edge hardware. Single Go binary: load a model, serve predictions over
-HTTP or gRPC, pay per use.
+A **FOSS, footprint-first inference gateway for small quantized models on edge
+CPUs** — focused on reliable structured output and tool calling. No billing,
+no metering, no cloud dependency, no telemetry.
 
-> **Positioning (2026-10 pivot):** this is not another general inference
-> server. The product is the SaaS-ification — metering, tenancy, billing, and
-> an OpenAI-compatible API — over small/quantized models where a $6 VPS beats
-> a GPU box. See `plan.md` and `docs/roadmap.md`.
+> **2026-12-31 pivot:** the old metered SaaS / payment / multi-tenant billing
+> plan is removed. GoEdgeInfer is now a free MIT project targeting
+> schema-adaptive structured/tool calling for tiny edge models
+> (≤1 GB RSS default: Qwen3.5-0.8B, SmolLM2-135M; compact 2 GB tier:
+> LFM3-1.7B). See `plan.md` and `docs/roadmap.md`.
 
-## What works today
+## Current focus
 
-- **Engines:** ONNX Runtime (real inference, CPU + optional CUDA; float and
-  quantized int8/uint8 dtypes; single- and multi-input models; per-model
-  session pool for concurrent requests), TensorFlow Lite (cgo behind the
-  `tflite` build tag + mock for tests). GGUF/llama.cpp backend is planned
-  (see `plan.md` B1).
-- **Model management:** versioned load/unload, SHA256 integrity check,
-  S3/MinIO registry. Signature verification code exists but is **not wired
-  into production loading yet** (plan.md A5.2). Hugging Face pulls planned.
-- **Serving:** HTTP REST (`/api/v1`), gRPC (`GoEdgeInferService`), worker pool
-  with BadgerDB persistent queue (currently always-on; opt-in `queue.mode` is
-  plan.md B5), dynamic batching planned (B3).
-- **Ops:** API-key auth, optional JWT + role/scope checks on management
-  routes, a process-wide rate limiter (10 rps / burst 20; per-key quotas
-  planned C3), Prometheus metrics, OpenTelemetry stdout tracing,
-  `goedgeinferctl` CLI, CUDA/Pascal Dockerfile.
+1. **Schema adaptation** (`internal/schema`): compile MCP/OpenAI tool and JSON
+   schemas into compact small-model-friendly forms (short names, trimmed
+   descriptions, required/type/enum summaries) with reverse mapping and JSON
+   Schema validation.
+2. **Tool-call parsing + validation** (`internal/schema`): tolerant parsing of
+   `TOOL_CALL {json}`, `<tool_call>` tags, fenced/bare JSON; strict validation
+   of arguments against the original schema; no-call restraint testing.
+3. **Edge eval harness** (`cmd/schemaeval`): JSONL benchmark against local
+   `llama-server`, raw vs adapted mode, per-case pass/fail, parse/validation
+   errors, p50/p95 latency, JSON output.
 
-Phase A.5 (December 2026 hardening) is in progress; `plan.md` and
-`docs/roadmap.md` track what is actually done. Trust the code and those status
-notes over any older doc claims.
+Initial smoke result (8 simple cases, 2 CPU threads, Qwen3.5-0.8B Q4_K_M):
+raw native tools **8/8**, adapted prompt **7/8**, SmolLM2-135M adapted
+**2/8** (only no-call cases; it does not emit `TOOL_CALL` reliably). This is
+why the next work is constrained decoding/repair and harder cases — the
+problem is not considered solved.
+
+## Footprint-first model targets
+
+| Tier | Model | Footprint | Notes |
+|---|---|---|---|
+| **Ultra-light (≤1 GB)** | **Qwen3.5-0.8B** Q4_K_M | ~508 MiB weights (~0.8–1 GB total at small context) | Apache-2.0; multimodal/OCR; native tool template; strongest ultra-light general candidate |
+| **Ultra-light** | **SmolLM2-135M** Q8/int8 | ~135–145 MiB weights | Apache-2.0; very fast CPU; no native tools; draft/router/classifier/constrained-tiny-output only |
+| **Compact (~2 GB)** | **LFM3-1.7B** Q4_K_M | ~1.0 GB weights (~1.5–2.2 GB total at short context) | Best 1–2B tool-call claims; LFM Open License v1.0 ($10M revenue threshold) |
+| Experimental | Ternary-Bonsai-2-2B/4B | low-bit Qwen3.5 quants | Apache-2.0; test after baseline |
+
+Older ONNX/TFLite small-model serving code and the HTTP/gRPC API remain in
+the tree (see `docs/API.md`, `docs/architecture.md`) and will be simplified
+around the schema/tool layer. GGUF/llama.cpp is used as a **sidecar**, not
+rebuilt.
 
 ## Quickstart
 
 ```bash
-# 1. ONNX Runtime library — set ORT_LIB_PATH, or onnxruntime.lib_path in
-#    configs/config.yaml, or install to a well-known path (see plan.md A2)
-export ORT_LIB_PATH=/usr/local/lib/libonnxruntime.so
+# schema package + eval harness tests (stdlib only)
+go test ./internal/schema ./cmd/schemaeval
 
-# 2. Review configs/config.yaml: the tracked dev config sets
-#    execution_provider.type: cuda and placeholder secrets. For CPU-only use,
-#    set execution_provider: {type: cpu} and override api_key/s3 secrets.
-go run ./cmd --config configs/config.yaml
-# Docker: the checked-in Dockerfile builds a CUDA/Pascal (sm_60/61) image;
-# see plan.md A5.1/A5.6 before relying on a fresh-clone Docker build.
-# docker build -t goedgeinfer . && docker run --gpus all -p 8080:8080 goedgeinfer
-
-# 3. Load a model (KEY must match api_key in config; dev default shown)
-export KEY=changeme-supersecret-key
-curl -X POST localhost:8080/api/v1/models \
-  -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
-  -d '{"model_id":"mnist","model_path":"/models/mnist.onnx"}'
-
-# 4. Predict
-curl -X POST localhost:8080/api/v1/infer/mnist \
-  -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
-  -d '{"input":[0.1,0.2,0.3]}'
+# run the schema eval against a local llama-server (example: Qwen3.5-0.8B)
+llama-server -m models/Qwen3.5-0.8B-Q4_K_M.gguf --port 8080 -c 2048 -t 2 -ngl 0 --reasoning off
+go run ./cmd/schemaeval --server http://127.0.0.1:8080 --mode raw
+go run ./cmd/schemaeval --server http://127.0.0.1:8080 --mode adapted
 ```
 
-Full route table and known gaps: `docs/API.md`. CLI usage: `docs/cli.md`.
+The harness reads `scripts/schema_eval_cases.jsonl` by default and supports
+`--json-out`, `--limit`, `--max-tokens`, and `--timeout`.
 
-## API surface (current router)
+## What works today
 
-| Method | Path | Auth | Description |
-|---|---|---|---|
-| GET | `/health`, `/metrics` | none | liveness, Prometheus |
-| GET | `/api/v1/public/health` | API key | health check (still under API-key middleware) |
-| GET/POST | `/api/v1/models…` | API key | list / load / info / unload (versioned) |
-| POST | `/api/v1/infer/:model_id[/versions/:v]` | API key | predict |
-| POST | `/api/v1/infer/batch/:model_id[/versions/:v]` | API key | sequential batch predict |
-| * | `/api/v1/mgmt/…` | API key + JWT when enabled | remote registry, cache, reload, config |
-| gRPC `:50051` | `GoEdgeInferService.Infer`, `StreamInfer` | none currently | unary + streaming |
+- **Structured tool layer (new):** schema parsing/adaptation, prompt renderer,
+  tolerant parser, JSON Schema-subset validation, argument-name restore,
+  `schemaeval` CLI and sample cases.
+- **Existing core (pre-pivot, still present):** ONNX Runtime engine with
+  session pool/quantized dtypes/multi-input; TFLite cgo/mock engines; HTTP
+  `/api/v1` + gRPC; API-key/JWT/RBAC middleware; Prometheus metrics;
+  `goedgeinferctl`. Some pre-pivot code has known gaps documented in
+  `docs/API.md` and `plan.md`.
 
-Planned (Phase B): `POST /v1/chat/completions` (SSE + non-stream),
-`POST /v1/embeddings`, `GET /v1/models` — OpenAI-compatible.
+## Explicit non-goals
 
-## Configuration
-
-`configs/config.yaml` (read from `./configs`; selected env vars supported —
-see `internal/config`). Key settings:
-
-- `server_port`, `worker_pool_size`, `api_key`
-- `onnxruntime.lib_path` (or `ORT_LIB_PATH`) — no hardcoded working default;
-  falls back to well-known paths and a clear error
-- `onnxruntime.session_pool_size` — per-model session pool (0 = worker pool size)
-- `execution_provider.type` — `cpu` in loader default, but the tracked dev
-  `configs/config.yaml` sets `cuda` (CUDA/Pascal Docker image)
-- `signature_verification.enabled`, `signature_verification.public_key_pem`
-  — not wired into production load path yet (A5.2)
-- `jwt.*`, `tls.*`, `s3.*`, `pipeline`
-- Queue path: `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`); `queue.mode`
-  is not implemented yet (B5)
+Billing, payments, metering, quotas-as-billing, signed usage receipts,
+verifiable-agent platform/attestation, P2P/consumer desktop, model kernels or
+llama.cpp bindings, proof/replay systems, GPU cluster orchestration.
 
 ## Repository layout
 
 ```
-cmd/                  server entrypoint, goedgeinferctl CLI
-internal/
-  api/                HTTP handlers + router (gin)
-  grpcapi/            gRPC server
-  inference/          Engine interface; onnxruntime, tflite, mock engines
-  model/              ModelManager: versioning, SHA256, S3 download
-  worker/             goroutine pool
-  persistence/        BadgerDB queue (currently always-on)
-  processing/         pre/post-processing pipeline
-  middleware/         api key, JWT, rate limit, request id
-  security/           RSA-PSS model verifier (not wired yet)
-  config/             viper config
-  app/                server wiring/lifecycle
+cmd/schemaeval/       structured/tool-call eval harness (new pivot)
+internal/schema/      schema adaptation, tool-call parser, JSON Schema validation
+internal/             existing inference/API/worker/model/middleware packages
 pkg/logging pkg/metrics
-proto/infer.proto     generated pb.go files are built in CI, not committed
+proto/infer.proto
 configs/              config.yaml (placeholders only — see SECURITY.md)
-docs/                 specs (see docs/roadmap.md for what's current)
-scripts/              test helpers
-test_models/          fixture models
+docs/                 current API/architecture notes + pivot design
+scripts/              eval cases and test helpers
+SECURITY.md           security policy (no secrets; report privately)
+LICENSE               MIT
 ```
 
 ## Development
 
 ```bash
-go build ./...
-go test -race ./...        # -race is mandatory; see plan.md A1
 gofmt -l .
+go vet ./...
+go test -race ./...
 ```
 
 CI runs protobuf generation, ONNX test-model creation, `gofmt`, `go vet`,
-`go test -race`, golangci-lint, and a no-private-keys check. A separate
-Security workflow runs gitleaks over the working tree and git history, and
-CodeQL analyzes the Go code on push/PR and weekly. Branch protection on
-`master` requires the `checks` and `secret-scan` status checks. Local ops and
-internal planning notes live in the gitignored `internal-docs/` directory
-(never committed).
+`go test -race`, golangci-lint, no-private-key checks, gitleaks, and CodeQL.
+Branch protection on `master` requires `checks`, `secret-scan`, and
+`Analyze Go`. Local ops/internal planning notes live in gitignored
+`internal-docs/`.
 
 ## Docs
 
-- `plan.md` — phased build plan with kill gates and A.5 status (start here)
-- `GoEdgeInfer.md` — architecture blueprint (revised 2026-10; review 2026-12)
-- `docs/roadmap.md` — done / now / next (verified 2026-12-30)
-- `docs/API.md` — full route reference + known gaps
-- `docs/architecture.md` — components, concurrency model, backends
-- `docs/billing.md` — metering + signed receipts + Stripe/BTCPay design (planned)
-- `docs/security_and_rbac.md` — auth, RBAC, audit behavior
-- `SECURITY.md` — vulnerability reporting, secret policy, current security model
+- `plan.md` — FOSS pivot plan, experiments, and kill criteria
+- `docs/roadmap.md` — done / now / next
+- `GoEdgeInfer.md` — architecture and design notes
+- `docs/API.md` — existing HTTP API reference + known gaps
+- `docs/architecture.md` — current component map
+- `SECURITY.md` — vulnerability reporting and secret policy
 
 ## License
 
