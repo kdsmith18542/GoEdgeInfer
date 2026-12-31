@@ -26,19 +26,21 @@
   - RSS measured: Qwen 0.8B ~1.0→1.18 GiB, Smol 135M ~0.46→0.53 GiB, LFM3
     ~1.86→1.97 GiB (llama-server, ctx 2048/4096, cache 64MiB).
   - Added `cmd/edgegateway` + `internal/gateway` model-aware proxy (native vs
-    constrained JSON, schema validation, repair, non-streaming).
+    constrained JSON, schema validation, repair, non-streaming) + allowlisted
+    tool loop (built-ins echo/get_time, unregistered calls returned to client);
+    real Qwen smoke completed echo/get_time loops in 1 round.
+  - Low-RSS Qwen check (ctx1024/cache0): 21/22, RSS 0.96→1.13 GiB; honest
+    footprint ~1.1–1.2 GiB for Qwen 0.8B, Smol ~0.5 GiB.
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
     LFM3-1.7B compact (~2 GB).
 
 ## Now — prove the schema/constraint layer
 
-- **Tool execution/agent loop in gateway:** allowlisted safe tool dispatch,
-  multi-turn tool-result follow-up, deterministic value copy/concierge
-  fallback, human escalation for consequential actions; optional streaming.
+- **Tool loop next:** multi-turn eval for tool-result follow-ups, deterministic
+  value-copy/concierge fallback, human escalation for consequential actions,
+  handler config/registration docs; optional streaming.
 - Expand eval to 30–100 cases incl. catalog scale/retrieval (100+ tools,
-  overflow), multi-turn tool-result follow-up, harder nested arrays.
-- Lower RSS on Qwen 0.8B: test ctx 1024 + cache-ram 0 to get under ~1 GiB;
-  document footprint presets.
+  overflow) and harder nested arrays.
 - Improve repair strategy (constrained retry/stronger feedback); current
   repair loop did not materially help.
 - Schema compaction/retrieval only if proven on larger catalogs or non-native

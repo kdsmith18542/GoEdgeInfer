@@ -1,7 +1,9 @@
 package gateway
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -259,5 +261,208 @@ func TestHealthz(t *testing.T) {
 	gw.Handler().ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "ok") {
 		t.Fatalf("healthz failed: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+const echoTools = `[{"type":"function","function":{"name":"echo","description":"Echo text","parameters":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}}}]`
+
+func TestNativeToolLoopExecutesAllowlistedBuiltin(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	var secondReq ChatRequest
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req ChatRequest
+		_ = json.Unmarshal(body, &req)
+		mu.Lock()
+		calls++
+		n := calls
+		if n == 2 {
+			secondReq = req
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			_ = json.NewEncoder(w).Encode(testUpstreamResp("", map[string]any{
+				"id":       "call_echo",
+				"type":     "function",
+				"function": map[string]any{"name": "echo", "arguments": `{"text":"hello"}`},
+			}))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("Echoed: hello"))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	if err := gw.RegisterBuiltinTools("echo"); err != nil {
+		t.Fatal(err)
+	}
+	gw.ExecuteTools = true
+	gw.MaxToolRounds = 2
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Echo hello"}],"tools":` + echoTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Tool-Rounds") != "1" {
+		t.Fatalf("expected 1 tool round, got %q", rr.Header().Get("X-GoEdgeInfer-Tool-Rounds"))
+	}
+	var resp ChatResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if resp.Choices[0].Message.Content != "Echoed: hello" {
+		t.Fatalf("unexpected final response: %s", rr.Body.String())
+	}
+	if calls != 2 {
+		t.Fatalf("expected 2 upstream calls, got %d", calls)
+	}
+	// second upstream request must contain assistant tool_calls + tool result
+	var sawToolMsg bool
+	for _, m := range secondReq.Messages {
+		if m.Role == "tool" && m.ToolCallID == "call_echo" && strings.Contains(m.Content.(string), `"text":"hello"`) {
+			sawToolMsg = true
+		}
+	}
+	if !sawToolMsg {
+		t.Fatalf("tool result message missing from follow-up: %+v", secondReq.Messages)
+	}
+}
+
+func TestToolLoopSkipsUnregisteredTools(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("", map[string]any{
+			"id":       "call_echo",
+			"type":     "function",
+			"function": map[string]any{"name": "echo", "arguments": `{"text":"hello"}`},
+		}))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	gw.ExecuteTools = true // no handlers registered
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Echo hello"}],"tools":` + echoTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if calls != 1 {
+		t.Fatalf("unregistered tool must not loop; calls=%d", calls)
+	}
+	var resp ChatResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if len(resp.Choices[0].Message.ToolCalls) != 1 {
+		t.Fatalf("expected tool call returned to client: %s", rr.Body.String())
+	}
+}
+
+func TestToolLoopHandlerErrorReturnedToModel(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	var secondReq ChatRequest
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &secondReq)
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			_ = json.NewEncoder(w).Encode(testUpstreamResp("", map[string]any{
+				"id":       "call_1",
+				"type":     "function",
+				"function": map[string]any{"name": "echo", "arguments": `{"text":"x"}`},
+			}))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("Tool failed; sorry."))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	_ = gw.RegisterTool("echo", func(_ context.Context, _ map[string]any) (any, error) {
+		return nil, fmt.Errorf("boom")
+	})
+	gw.ExecuteTools = true
+	gw.MaxToolRounds = 1
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Echo x"}],"tools":` + echoTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "Tool failed; sorry.") {
+		t.Fatalf("unexpected response: %d %s", rr.Code, rr.Body.String())
+	}
+	foundErr := false
+	for _, m := range secondReq.Messages {
+		if m.Role == "tool" {
+			if s, ok := m.Content.(string); ok && strings.Contains(s, "boom") {
+				foundErr = true
+			}
+		}
+	}
+	if !foundErr {
+		t.Fatalf("handler error was not returned to model: %+v", secondReq.Messages)
+	}
+}
+
+func TestConstrainedToolLoop(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	var secondReq ChatRequest
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req ChatRequest
+		_ = json.Unmarshal(body, &req)
+		mu.Lock()
+		calls++
+		n := calls
+		if n == 2 {
+			secondReq = req
+		}
+		mu.Unlock()
+		if n == 1 {
+			_ = json.NewEncoder(w).Encode(testUpstreamResp(`{"name":"echo","arguments":{"text":"hey"}}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(testUpstreamResp(`{"answer":"Echoed hey"}`))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "auto", 0)
+	_ = gw.RegisterBuiltinTools("echo")
+	gw.ExecuteTools = true
+	gw.MaxToolRounds = 2
+	body := `{"model":"SmolLM2-135M-Instruct","messages":[{"role":"user","content":"Echo hey"}],"tools":` + echoTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Strategy") != "constrained_json" {
+		t.Fatalf("wrong strategy: %s", rr.Header().Get("X-GoEdgeInfer-Strategy"))
+	}
+	var resp ChatResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if resp.Choices[0].Message.Content != "Echoed hey" {
+		t.Fatalf("unexpected response: %s", rr.Body.String())
+	}
+	if secondReq.ResponseFormat == nil || len(secondReq.Tools) != 0 {
+		t.Fatalf("second constrained request missing response_format: %+v", secondReq)
+	}
+	sawResult := false
+	for _, m := range secondReq.Messages {
+		if s, ok := m.Content.(string); ok && strings.Contains(s, "Tool result for echo") && strings.Contains(s, `"text":"hey"`) {
+			sawResult = true
+		}
+	}
+	if !sawResult {
+		t.Fatalf("tool result not passed to constrained follow-up: %+v", secondReq.Messages)
+	}
+}
+
+func TestRegisterBuiltinUnknown(t *testing.T) {
+	gw, _ := NewGateway("http://127.0.0.1:1", "", "native", 0)
+	if err := gw.RegisterBuiltinTools("definitely_not_a_tool"); err == nil {
+		t.Fatal("expected unknown builtin error")
+	}
+	if err := gw.RegisterTool("", nil); err == nil {
+		t.Fatal("expected register validation error")
 	}
 }

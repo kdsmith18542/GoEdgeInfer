@@ -2,11 +2,13 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/schema"
@@ -97,6 +99,15 @@ type Gateway struct {
 	Strategy       Strategy // empty = auto-select by model
 	RepairAttempts int      // retries after first invalid/missing call
 	Client         *http.Client
+
+	// ExecuteTools enables the allowlisted server-side tool loop. Only tools
+	// explicitly registered via RegisterTool/RegisterBuiltinTools are executed;
+	// any unregistered call is returned to the client untouched.
+	ExecuteTools  bool
+	MaxToolRounds int
+
+	handlersMu sync.RWMutex
+	handlers   map[string]ToolHandler
 }
 
 // NewGateway validates flags and constructs a Gateway.
@@ -111,18 +122,18 @@ func NewGateway(upstream, defaultModel, strategy string, repairAttempts int) (*G
 	if repairAttempts < 0 {
 		repairAttempts = 0
 	}
-	return &Gateway{
-		Upstream:     strings.TrimRight(upstream, "/"),
-		DefaultModel: defaultModel,
-		Strategy: func() Strategy {
-			if auto {
-				return ""
-			}
-			return st
-		}(),
+	g := &Gateway{
+		Upstream:       strings.TrimRight(upstream, "/"),
+		DefaultModel:   defaultModel,
 		RepairAttempts: repairAttempts,
 		Client:         &http.Client{Timeout: 120 * time.Second},
-	}, nil
+		MaxToolRounds:  3,
+		handlers:       make(map[string]ToolHandler),
+	}
+	if !auto {
+		g.Strategy = st
+	}
+	return g, nil
 }
 
 // Handler returns the HTTP routes.
@@ -194,12 +205,90 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	rounds, err := g.runToolLoop(r.Context(), &req, tools, ad, strategy, &resp)
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-GoEdgeInfer-Strategy", string(strategy))
 	if callMeta != "" {
 		w.Header().Set("X-GoEdgeInfer-Validation", callMeta)
 	}
+	if rounds > 0 {
+		w.Header().Set("X-GoEdgeInfer-Tool-Rounds", fmt.Sprintf("%d", rounds))
+	}
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// runToolLoop executes allowlisted tools and asks the model again, up to
+// MaxToolRounds times. If any returned call has no registered handler, nothing
+// is executed and the original response is returned for the client to handle.
+func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse) (int, error) {
+	if !g.ExecuteTools || g.MaxToolRounds <= 0 || *resp == nil || len((*resp).Choices) == 0 {
+		return 0, nil
+	}
+	rounds := 0
+	for rounds < g.MaxToolRounds {
+		calls := (*resp).Choices[0].Message.ToolCalls
+		if len(calls) == 0 {
+			break
+		}
+		if !g.hasHandlers(calls) {
+			break
+		}
+		results := make([]string, len(calls))
+		for i, tc := range calls {
+			args := map[string]any{}
+			if strings.TrimSpace(tc.Function.Arguments) != "" {
+				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
+					return rounds, fmt.Errorf("invalid tool arguments for %s: %w", tc.Function.Name, err)
+				}
+			}
+			val, err := g.executeTool(ctx, tc.Function.Name, args)
+			if err != nil {
+				val = map[string]any{"error": err.Error()}
+			}
+			b, _ := json.Marshal(val)
+			results[i] = string(b)
+		}
+		next := *req
+		next.Messages = append([]Message(nil), req.Messages...)
+		if strategy == StrategyNative {
+			next.Messages = append(next.Messages, Message{Role: "assistant", Content: (*resp).Choices[0].Message.Content, ToolCalls: calls})
+			for i, tc := range calls {
+				next.Messages = append(next.Messages, Message{Role: "tool", ToolCallID: tc.ID, Name: tc.Function.Name, Content: results[i]})
+			}
+		} else {
+			for i, tc := range calls {
+				next.Messages = append(next.Messages,
+					Message{Role: "assistant", Content: fmt.Sprintf("TOOL_CALL {\"name\":%q,\"arguments\":%s}", tc.Function.Name, tc.Function.Arguments)},
+					Message{Role: "user", Content: fmt.Sprintf("Tool result for %s: %s. Use this result to answer the user's request.", tc.Function.Name, results[i])},
+				)
+			}
+		}
+		*req = next
+		var nextResp *ChatResponse
+		var meta string
+		var err error
+		switch strategy {
+		case StrategyNative:
+			nextResp, meta, err = g.nativeStrategy(next, tools)
+		case StrategyConstrainedJSON:
+			nextResp, meta, err = g.constrainedStrategy(next, ad)
+		case StrategyAdaptedText:
+			nextResp, meta, err = g.adaptedTextStrategy(next, ad)
+		default:
+			err = fmt.Errorf("unknown strategy")
+		}
+		if err != nil {
+			return rounds, err
+		}
+		_ = meta
+		*resp = nextResp
+		rounds++
+	}
+	return rounds, nil
 }
 
 func (g *Gateway) proxyRaw(w http.ResponseWriter, body []byte) {

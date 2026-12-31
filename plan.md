@@ -59,7 +59,10 @@ orchestration, training foundation models.
   latency, server RSS sampling, JSON output
 - `cmd/edgegateway` + `internal/gateway`: model-aware OpenAI-compatible
   non-streaming proxy; native tools for native models, constrained JSON for
-  non-native; validation + repair; no tool execution yet
+  non-native; validation + repair; optional allowlisted server-side tool loop
+  (`ExecuteTools`, `RegisterTool`, built-ins `echo`/`get_time`,
+  `MaxToolRounds`); unregistered calls returned to client; no arbitrary shell.
+  Real smoke with Qwen3.5-0.8B: echo/get_time loops completed in 1 round.
 - `scripts/schema_eval_cases.jsonl` (22 cases), `scripts/gen_catalog_eval.py`
   + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases)
 - Tests pass for `internal/schema`, `internal/gateway`, `cmd/schemaeval`,
@@ -90,7 +93,9 @@ guard (peak Tctl 73 °C).
 Large 25-tool catalog (Qwen3.5-0.8B, ctx 4096): raw native 5/5, native-adapted
 5/5, adapted text 3/5, constrained JSON 2/5 — compaction not yet shown to help.
 Server RSS (ctx 2048, cache-ram 64MiB): Qwen 0.8B ~1.0→1.18 GiB; Smol 135M
-~0.46→0.53 GiB; LFM3 1.7B ~1.86→1.97 GiB. Peak Tctl across all runs 74 °C.
+~0.46→0.53 GiB; LFM3 1.7B ~1.86→1.97 GiB. Lower-RSS attempt Qwen ctx1024 +
+cache0 still 0.96→1.13 GiB peak (21/22, p95 2761ms) — ~1.1–1.2 GiB is the
+honest llama-server footprint for Qwen 0.8B. Peak Tctl across all runs 74 °C.
 
 **Interpretation (important):**
 - Qwen3.5-0.8B's native tool API is strong (21/22). Forcing the text
