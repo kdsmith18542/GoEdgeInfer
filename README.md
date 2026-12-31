@@ -29,7 +29,8 @@ no metering, no cloud dependency, no telemetry.
    per-case pass/fail, parse/validation errors, p95 latency, server RSS sampling
    (`--server-pid`), and JSON output.
 4. **Model-aware gateway proxy** (`cmd/edgegateway`, `internal/gateway`):
-   OpenAI-compatible `/v1/chat/completions` in front of llama-server; auto
+   OpenAI-compatible `/v1/chat/completions` (+ `/v1/models` passthrough) in
+   front of llama-server; auto
    selects native tools for Qwen/LFM3/Gemma/Granite and constrained JSON for
    SmolLM/other non-native models; validates tool calls and retries once with
    repair feedback; supports SSE streaming (live no-tools passthrough and

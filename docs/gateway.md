@@ -26,7 +26,9 @@ Evidence (local 2-thread llama-server):
 
 ## HTTP API
 
-`POST /v1/chat/completions`, non-streaming or SSE streaming.
+`GET /v1/models` is passed through to upstream `/v1/models` (for OpenAI SDK
+client compatibility; errors/status are relayed unchanged). `POST
+/v1/chat/completions` supports non-streaming or SSE streaming.
 
 - With no tools (or `tools: null`), the request is proxied raw to upstream.
   If upstream responds with `Content-Type: text/event-stream`, chunks are
