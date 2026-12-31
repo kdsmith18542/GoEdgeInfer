@@ -113,14 +113,14 @@ func (m *ModelManager) LoadModel(id, version, path string, inputShape, outputSha
 	}
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		f.Close()
+		_ = f.Close()
 		metrics.ModelLoadCounter.WithLabelValues(id, version, "error").Inc()
 		if span != nil {
 			span.RecordError(err)
 		}
 		return nil, err
 	}
-	f.Close()
+	_ = f.Close()
 	checksum := hex.EncodeToString(h.Sum(nil))
 	if metadata == nil {
 		metadata = map[string]interface{}{}

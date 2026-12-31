@@ -69,7 +69,7 @@ func (e *errorPipeline) Run(input interface{}) (interface{}, error) {
 // --- Tests ---
 func TestWorkerPool_QueueRecovery(t *testing.T) {
 	queue, _ := persistence.NewPersistentQueue("./testdata/worker_queue")
-	defer queue.Close()
+	defer func() { _ = queue.Close() }()
 	engine := &inference.MockEngine{}
 	pipeline := &processing.Pipeline{}
 	pool := NewWorkerPool(engine, 2, queue, pipeline, nil)

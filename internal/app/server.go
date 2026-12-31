@@ -185,13 +185,13 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 
 	tp, err := InitTracer()
 	if err != nil {
-		return nil, fmt.Errorf("Failed to initialize OpenTelemetry tracer: %w", err)
+		return nil, fmt.Errorf("failed to initialize OpenTelemetry tracer: %w", err)
 	}
 	tracer := otel.Tracer("goedgeinfer")
 
 	pipeline, err := processing.NewPipelineFromConfig(cfg.Pipeline)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to initialize processing pipeline: %w", err)
+		return nil, fmt.Errorf("failed to initialize processing pipeline: %w", err)
 	}
 
 	logger, err := zap.NewProduction()
@@ -203,12 +203,12 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	logging.Info("Initializing ONNX Runtime inference engine...")
 	engine, err := inference.NewONNXRuntimeEngine()
 	if err != nil {
-		return nil, fmt.Errorf("Failed to initialize ONNX Runtime: %w", err)
+		return nil, fmt.Errorf("failed to initialize ONNX Runtime: %w", err)
 	}
 
 	queue, err := persistence.NewPersistentQueue(queuePath)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to initialize persistent queue: %w", err)
+		return nil, fmt.Errorf("failed to initialize persistent queue: %w", err)
 	}
 
 	workerPool := worker.NewWorkerPool(engine, cfg.WorkerPoolSize, queue, pipeline, tracer)
@@ -257,7 +257,7 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 		if cfg.TLS.RequireClientCert {
 			caCert, err := os.ReadFile(cfg.TLS.ClientCA)
 			if err != nil {
-				return nil, fmt.Errorf("Failed to read client CA cert: %w", err)
+				return nil, fmt.Errorf("failed to read client CA cert: %w", err)
 			}
 			caPool := x509.NewCertPool()
 			caPool.AppendCertsFromPEM(caCert)
@@ -277,7 +277,7 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	// gRPC server
 	lis, err := net.Listen("tcp", grpcAddr)
 	if err != nil {
-		return nil, fmt.Errorf("Failed to listen for gRPC: %w", err)
+		return nil, fmt.Errorf("failed to listen for gRPC: %w", err)
 	}
 
 	go func() {
@@ -296,7 +296,7 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 		HTTPServer:   srv,
 		GRPCAddr:     grpcAddr,
 		Tracer:       tp,
-		ShutdownFunc: func() { engine.Close(); queue.Close(); lis.Close() },
+		ShutdownFunc: func() { _ = engine.Close(); _ = queue.Close(); _ = lis.Close() },
 		WorkerPool:   workerPool,
 		ReloadCh:     reloadCh,
 		ServerErrors: serverErrors,

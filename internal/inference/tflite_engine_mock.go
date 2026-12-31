@@ -76,7 +76,7 @@ func loadLabels(modelPath string) ([]string, error) {
 		// If no labels file, return empty slice
 		return nil, nil
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	var labels []string
 	decoder := json.NewDecoder(file)

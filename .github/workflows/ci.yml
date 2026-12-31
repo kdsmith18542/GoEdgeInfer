@@ -17,7 +17,7 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     env:
-      ORT_VERSION: "1.22.0" # keep in sync with scripts/ort-version.txt
+      ORT_VERSION: "1.32.0" # keep in sync with scripts/ort-version.txt (floor >=1.27.0)
     steps:
       - uses: actions/checkout@v4
 
@@ -80,7 +80,7 @@ jobs:
         run: go test -race ./... -timeout 15m
 
       - name: golangci-lint
-        uses: golangci/golangci-lint-action@v6
+        uses: golangci/golangci-lint-action@v10
         with:
-          version: v1.61.0
+          version: v2.16.0
           args: --timeout=5m

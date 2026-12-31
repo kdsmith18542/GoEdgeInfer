@@ -81,8 +81,12 @@ orchestration, training foundation models.
 - Hygiene fixed 2026-12-31: Dockerfile installs pinned protoc plugins + runs
   `go generate ./proto/` + builds edgegateway/expands ports (not image-tested:
   no local Docker daemon); RSA-PSS model signature verification wired before
-  registration (dead ECDSA removed, RSA key floor 3072 bits) with tests; ORT
-  floor ≥1.27.0 still open.
+  registration (dead ECDSA removed, RSA key floor 3072 bits) with tests;
+  Go bumped 1.27.5 with X25519MLKEM768 handshake test; ONNX Runtime bumped to
+  1.32.0 (≥1.27 floor) in CI/scripts/Dockerfile; vulnerable deps upgraded
+  (grpc 1.86.0, x/crypto 0.62.0, x/net 0.65.0, x/text 0.45.0, otel 1.48.0,
+  mapstructure 2.6.0, compress 1.21.0). Full `go test -race ./...` passes on
+  Go 1.27.5 + ORT 1.32.0 locally (peak 66 °C).
 - Tests pass for `internal/schema`, `internal/gateway`, `internal/model`,
   `internal/security`, `cmd/schemaeval`, `cmd/edgegateway`.
 
@@ -188,5 +192,7 @@ honest llama-server footprint for Qwen 0.8B. Peak Tctl across all runs 74 °C.
 Keep CI green and security honest: Dockerfile proto codegen/plugins fixed
 (2026-12-31; image not built locally — no Docker daemon), RSA-PSS signature
 verify-before-register wired with 3072-bit floor and dead ECDSA removed
-(2026-12-31). Still open: ORT pinned 1.22 below A5.6 1.27 floor (bump if ONNX
-path kept); docs must match code.
+(2026-12-31); Go 1.27.5 + PQ TLS test, ORT 1.32.0 floor, dependency upgrades
+done 2026-12-31. Still open from A5.6: model worker isolation, signed
+model-directory manifests, gRPC reflection/auth hardening, govulncheck in CI,
+Docker image build verification on a Docker host; docs must match code.

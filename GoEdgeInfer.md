@@ -96,10 +96,11 @@ are removed.
   synthetic placeholders, never usable.
 - Model signature verification is wired (RSA-PSS ≥3072-bit key, verify before
   register, failed models not retrievable; dead ECDSA removed).
-- ORT currently pinned 1.22.0 below old A5.6 floor ≥1.27.0; bump if keeping
-  ONNX path. Dockerfile now installs pinned protoc Go plugins and runs
-  `go generate ./proto/` (and builds `edgegateway`); no Docker daemon was
-  available locally to execute an image build.
+- Go bumped to 1.27.5 and ONNX Runtime to 1.32.0 (≥1.27 floor) in CI/scripts/
+  Dockerfile; TLS defaults negotiate X25519MLKEM768 (tested). Dependencies
+  upgraded for Dependabot advisories. Dockerfile installs pinned protoc Go
+  plugins, runs `go generate ./proto/`, and builds `edgegateway`; no local
+  Docker daemon was available to execute an image build.
 - Tool calls must be validated before dispatch; no arbitrary shell/tool
   execution by default; consequential actions require allowlist/escalation.
 

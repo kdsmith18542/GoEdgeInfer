@@ -35,6 +35,35 @@ func TestCleanupLocalModelCache(t *testing.T) {
 	}
 }
 
+func TestCleanupLocalModelCacheRejectsRelativePath(t *testing.T) {
+	if err := CleanupLocalModelCache("relative/cache", nil); err == nil {
+		t.Fatal("expected relative cache directory to be rejected")
+	}
+}
+
+func TestCleanupLocalModelCacheNormalizesTraversal(t *testing.T) {
+	dir := t.TempDir()
+	keepFile := filepath.Join(dir, "keep.onnx")
+	staleFile := filepath.Join(dir, "stale.onnx")
+	if err := os.WriteFile(keepFile, []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(staleFile, []byte("stale"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// A path with ".." must resolve to the same cleaned directory.
+	unclean := filepath.Join(dir, "sub", "..")
+	if err := CleanupLocalModelCache(unclean, map[string]struct{}{keepFile: {}}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if _, err := os.Stat(keepFile); err != nil {
+		t.Errorf("expected kept file to exist: %v", err)
+	}
+	if _, err := os.Stat(staleFile); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("expected stale file to be removed, got %v", err)
+	}
+}
+
 func TestDownloadModelFromS3_Error(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()

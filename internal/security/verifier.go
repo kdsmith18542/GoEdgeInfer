@@ -82,7 +82,7 @@ func (v *ModelVerifier) VerifyChecksum(filePath string, expectedSHA256 string) e
 	if err != nil {
 		return fmt.Errorf("failed to open file for checksum verification: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
@@ -113,7 +113,7 @@ func (v *ModelVerifier) VerifySignature(filePath string, signatureBase64 string)
 	if err != nil {
 		return fmt.Errorf("failed to open file for signature verification: %w", err)
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {

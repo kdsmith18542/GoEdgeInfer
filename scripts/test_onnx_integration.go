@@ -21,7 +21,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("Failed to create ONNX Runtime engine: %v", err)
 	}
-	defer onnxEngine.Close()
+	defer func() { _ = onnxEngine.Close() }()
 
 	// Get the absolute path to the test model
 	_, filename, _, _ := runtime.Caller(0)

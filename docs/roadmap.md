@@ -39,6 +39,8 @@
   - 30-case eval Qwen raw 28/30 (p95 2.74s); native-repair with tool hints
     28/30 (p95 4.44s, no gain). Dockerfile codegen/plugins fixed; RSA-PSS model
     verification wired before register (floor 3072, dead ECDSA removed).
+  - Go 1.27.5 + hybrid PQ TLS handshake test; ONNX Runtime 1.32.0 in CI/
+    scripts/Dockerfile; vulnerable deps upgraded; full race tests pass.
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
     LFM3-1.7B compact (~2 GB).
 
@@ -65,8 +67,9 @@
   validation errors, human escalation for consequential actions.
 - Reproducible benchmark report + model/license notes; optional ONNX/TFLite
   small-model structured-output path.
-- Fix remaining pre-pivot hygiene if paths kept: ORT floor ≥1.27.0, Docker
-  image build verification on a host with Docker daemon.
+- Fix remaining pre-pivot hygiene if paths kept: Docker image build
+  verification on a host with Docker daemon; A5.6 model worker isolation /
+  signed manifests / gRPC auth+reflection / govulncheck.
 
 ## Later — only if evidence shows a gap
 

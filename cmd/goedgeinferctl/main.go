@@ -40,7 +40,7 @@ var doRequest = func(method, path string, body interface{}) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	respBody, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
 		return nil, fmt.Errorf("%s", respBody)
@@ -80,7 +80,7 @@ func batchInfer(inputFile, modelID, version string, outputFormat string) error {
 	if err != nil {
 		return err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	dec := json.NewDecoder(file)
 	var results []map[string]interface{}
 	for dec.More() {
@@ -106,17 +106,18 @@ func batchInfer(inputFile, modelID, version string, outputFormat string) error {
 			results = append(results, out)
 		}
 	}
-	if outputFormat == "json" {
+	switch outputFormat {
+	case "json":
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		return enc.Encode(results)
-	} else if outputFormat == "table" {
+	case "table":
 		w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 		for i, r := range results {
-			fmt.Fprintf(w, "#%d\t%v\n", i+1, r)
+			_, _ = fmt.Fprintf(w, "#%d\t%v\n", i+1, r)
 		}
-		w.Flush()
-	} else if outputFormat == "quiet" {
+		_ = w.Flush()
+	case "quiet":
 		for _, r := range results {
 			if err, ok := r["error"]; ok {
 				fmt.Println("error:", err)
@@ -136,7 +137,7 @@ func runCLI(args []string, stdout io.Writer) int {
 	serverFlag := fs.String("server", os.Getenv("GOEDGEINFER_SERVER"), "GoEdgeInfer server URL (e.g. http://localhost:8080)")
 	apiKeyFlag := fs.String("apikey", os.Getenv("GOEDGEINFER_APIKEY"), "API key for authentication")
 	if err := fs.Parse(args[1:]); err != nil {
-		stdout.Write([]byte(err.Error() + "\n"))
+		_, _ = stdout.Write([]byte(err.Error() + "\n"))
 		return 1
 	}
 	// doRequest reads the package-level values; publish the parsed flags so
@@ -144,20 +145,20 @@ func runCLI(args []string, stdout io.Writer) int {
 	*serverURL = *serverFlag
 	*apiKey = *apiKeyFlag
 	if *serverURL == "" || *apiKey == "" || len(fs.Args()) == 0 {
-		stdout.Write([]byte("Usage: goedgeinferctl --server <url> --apikey <key> <command> [args...]\n"))
+		_, _ = stdout.Write([]byte("Usage: goedgeinferctl --server <url> --apikey <key> <command> [args...]\n"))
 		return 1
 	}
 	switch fs.Arg(0) {
 	case "list-models":
 		resp, err := doRequest("GET", "/api/v1/models", nil)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "load-model":
 		if len(fs.Args()) < 3 {
-			fmt.Fprintln(stdout, "Usage: load-model <model_id> <model_path> [version]")
+			_, _ = fmt.Fprintln(stdout, "Usage: load-model <model_id> <model_path> [version]")
 			exitFunc(1)
 		}
 		body := map[string]interface{}{"model_id": fs.Arg(1), "model_path": fs.Arg(2)}
@@ -166,80 +167,81 @@ func runCLI(args []string, stdout io.Writer) int {
 		}
 		resp, err := doRequest("POST", "/api/v1/models", body)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "unload-model":
 		if len(fs.Args()) < 2 {
-			fmt.Fprintln(stdout, "Usage: unload-model <model_id>")
+			_, _ = fmt.Fprintln(stdout, "Usage: unload-model <model_id>")
 			exitFunc(1)
 		}
 		resp, err := doRequest("DELETE", "/api/v1/models/"+fs.Arg(1), nil)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "reload":
 		resp, err := doRequest("POST", "/api/v1/mgmt/system/reload", nil)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "list-remote":
 		resp, err := doRequest("GET", "/api/v1/mgmt/remote/models", nil)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "upload-remote":
 		if len(fs.Args()) < 3 {
-			fmt.Fprintln(stdout, "Usage: upload-remote <local_path> <object_key>")
+			_, _ = fmt.Fprintln(stdout, "Usage: upload-remote <local_path> <object_key>")
 			exitFunc(1)
 		}
 		body := map[string]interface{}{"local_path": fs.Arg(1), "object_key": fs.Arg(2)}
 		resp, err := doRequest("POST", "/api/v1/mgmt/remote/upload", body)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "delete-remote":
 		if len(fs.Args()) < 2 {
-			fmt.Fprintln(stdout, "Usage: delete-remote <object_key>")
+			_, _ = fmt.Fprintln(stdout, "Usage: delete-remote <object_key>")
 			exitFunc(1)
 		}
 		body := map[string]interface{}{"object_key": fs.Arg(1)}
 		resp, err := doRequest("POST", "/api/v1/mgmt/remote/delete", body)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "cleanup-cache":
 		if len(fs.Args()) < 3 {
-			fmt.Fprintln(stdout, "Usage: cleanup-cache <cache_dir> <keep1> [keep2 ...]")
+			_, _ = fmt.Fprintln(stdout, "Usage: cleanup-cache <cache_dir> <keep1> [keep2 ...]")
 			exitFunc(1)
 		}
 		body := map[string]interface{}{"cache_dir": fs.Arg(1), "keep": fs.Args()[2:]}
 		resp, err := doRequest("POST", "/api/v1/mgmt/remote/cleanup", body)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
-		fmt.Fprintln(stdout, string(resp))
+		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "jwt":
 		if len(fs.Args()) < 2 {
-			fmt.Fprintln(stdout, "Usage: jwt <generate|validate> [args...]")
+			_, _ = fmt.Fprintln(stdout, "Usage: jwt <generate|validate> [args...]")
 			exitFunc(1)
 		}
 		sub := fs.Arg(1)
-		if sub == "generate" {
+		switch sub {
+		case "generate":
 			if len(fs.Args()) < 8 {
-				fmt.Fprintln(stdout, "Usage: jwt generate <secret> <algorithm> <issuer> <audience> <role> <scope> <expire_minutes>")
+				_, _ = fmt.Fprintln(stdout, "Usage: jwt generate <secret> <algorithm> <issuer> <audience> <role> <scope> <expire_minutes>")
 				exitFunc(1)
 			}
 			secret, alg, iss, aud, role, scope := fs.Arg(2), fs.Arg(3), fs.Arg(4), fs.Arg(5), fs.Arg(6), fs.Arg(7)
@@ -247,35 +249,35 @@ func runCLI(args []string, stdout io.Writer) int {
 			if len(fs.Args()) > 8 {
 				expire = 0
 				if _, err := fmt.Sscanf(fs.Arg(8), "%d", &expire); err != nil {
-					fmt.Fprintln(stdout, "Error: expire_minutes must be a whole number:", fs.Arg(8))
+					_, _ = fmt.Fprintln(stdout, "Error: expire_minutes must be a whole number:", fs.Arg(8))
 					exitFunc(1)
 				}
 			}
 			tok, err := generateJWT(secret, alg, iss, aud, role, scope, expire)
 			if err != nil {
-				fmt.Fprintln(stdout, "Error:", err)
+				_, _ = fmt.Fprintln(stdout, "Error:", err)
 				exitFunc(1)
 			}
-			fmt.Fprintln(stdout, tok)
-		} else if sub == "validate" {
+			_, _ = fmt.Fprintln(stdout, tok)
+		case "validate":
 			if len(fs.Args()) < 5 {
-				fmt.Fprintln(stdout, "Usage: jwt validate <token> <secret> <algorithm>")
+				_, _ = fmt.Fprintln(stdout, "Usage: jwt validate <token> <secret> <algorithm>")
 				exitFunc(1)
 			}
 			tok, secret, alg := fs.Arg(2), fs.Arg(3), fs.Arg(4)
 			err := validateJWT(tok, secret, alg)
 			if err != nil {
-				fmt.Fprintln(stdout, "Invalid token:", err)
+				_, _ = fmt.Fprintln(stdout, "Invalid token:", err)
 				exitFunc(1)
 			}
-			fmt.Fprintln(stdout, "Valid token")
-		} else {
-			fmt.Fprintln(stdout, "Unknown jwt subcommand")
+			_, _ = fmt.Fprintln(stdout, "Valid token")
+		default:
+			_, _ = fmt.Fprintln(stdout, "Unknown jwt subcommand")
 			exitFunc(1)
 		}
 	case "batch-infer":
 		if len(fs.Args()) < 3 {
-			fmt.Fprintln(stdout, "Usage: batch-infer <input_jsonl_file> <model_id> [version] [output_format=json|table|quiet]")
+			_, _ = fmt.Fprintln(stdout, "Usage: batch-infer <input_jsonl_file> <model_id> [version] [output_format=json|table|quiet]")
 			exitFunc(1)
 		}
 		inputFile, modelID := fs.Arg(1), fs.Arg(2)
@@ -288,11 +290,11 @@ func runCLI(args []string, stdout io.Writer) int {
 		}
 		err := batchInfer(inputFile, modelID, version, outputFormat)
 		if err != nil {
-			fmt.Fprintln(stdout, "Error:", err)
+			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)
 		}
 	default:
-		stdout.Write([]byte("Unknown command\n"))
+		_, _ = stdout.Write([]byte("Unknown command\n"))
 		return 1
 	}
 	return 0

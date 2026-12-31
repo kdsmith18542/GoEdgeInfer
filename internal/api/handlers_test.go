@@ -84,12 +84,12 @@ func newTestAPI(engine inference.Engine, workerPool *worker.WorkerPool, pipeline
 }
 
 func TestAPI_Infer_PersistentQueue(t *testing.T) {
-	os.RemoveAll("./testdata/api_queue")
+	_ = os.RemoveAll("./testdata/api_queue")
 	queue, err := persistence.NewPersistentQueue("./testdata/api_queue")
 	if err != nil {
 		t.Fatalf("failed to create queue: %v", err)
 	}
-	defer queue.Close()
+	defer func() { _ = queue.Close() }()
 
 	engine := &dummyEngine{}
 	pipeline := &processing.Pipeline{}
