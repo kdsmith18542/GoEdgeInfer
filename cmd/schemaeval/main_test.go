@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -27,7 +28,40 @@ func TestLoadCasesSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) < 5 {
-		t.Fatalf("expected sample cases, got %d", len(cases))
+	if len(cases) < 20 {
+		t.Fatalf("expected expanded sample cases, got %d", len(cases))
+	}
+}
+
+func TestParseMode(t *testing.T) {
+	for _, m := range []string{"raw", "native-repair", "native-adapted", "native-adapted-repair", "adapted", "constrained", "repair", "constrained-repair"} {
+		if _, err := parseMode(m); err != nil {
+			t.Fatalf("mode %q rejected: %v", m, err)
+		}
+	}
+	if _, err := parseMode("bogus"); err == nil {
+		t.Fatal("expected invalid mode error")
+	}
+}
+
+func TestStructuredResponseFormat(t *testing.T) {
+	raw := `[{"type":"function","function":{"name":"convertCurrency","description":"convert",
+		"parameters":{"type":"object","properties":{"amount":{"type":"number"},"fromCurrency":{"type":"string"}},
+		"required":["amount","fromCurrency"],"additionalProperties":false}}}]`
+	tools, err := parseToolsForTest(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ad := adaptToolsForTest(tools)
+	rf := structuredResponseFormat(ad)
+	b, err := json.Marshal(rf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, want := range []string{`"anyOf"`, `"convert_currency"`, `"arguments"`, `"answer"`} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("response format missing %s: %s", want, s)
+		}
 	}
 }

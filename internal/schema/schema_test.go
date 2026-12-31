@@ -73,6 +73,12 @@ func TestAdaptToolsCompactsAndRestores(t *testing.T) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
 		}
 	}
+	jsonPrompt := ad.SystemPromptJSON()
+	for _, want := range []string{"MUST call a tool", `"answer"`, "convert_currency", "from_currency"} {
+		if !strings.Contains(jsonPrompt, want) {
+			t.Fatalf("JSON prompt missing %q:\n%s", want, jsonPrompt)
+		}
+	}
 
 	restored, err := ad.Restore(ToolCall{
 		Name: "convert_currency",

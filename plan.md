@@ -60,23 +60,41 @@ orchestration, training foundation models.
   docs search, calendar, file read, ticket classification, no-call restraint)
 - Tests pass for `internal/schema` and `cmd/schemaeval`.
 
-### Initial smoke results (2026-12-31)
+### 22-case eval results (2026-12-31; 2 CPU threads, ctx 2048, reasoning off)
 
-On this machine, 2 CPU threads, Qwen3.5-0.8B Q4_K_M (llama-server, context
-2048, reasoning off), peak Tctl 67 °C under a 78 °C thermal guard:
+Harder set now covers multi-tool selection, nested objects/arrays, optional
+args, enums, booleans/integers, long tool names, no-call restraint, required
+argument inference, and invoice extraction. All local runs under 78 °C thermal
+guard (peak Tctl 73 °C).
 
-| Mode | Model | Pass | Parse errors | Validation errors | p95 |
-|---|---|---|---:|---:|---:|
-| raw native tools | Qwen3.5-0.8B | 8/8 (100%) | 0 | 0 | 3041 ms |
-| adapted prompt | Qwen3.5-0.8B | 7/8 (87.5%) | 0 | 1 (enum) | 1949 ms |
-| adapted prompt | SmolLM2-135M Q8_0 | 2/8 (25%, no-call only) | 0 | 6 (no call emitted) | 1289 ms |
+| Model | Mode | Pass | Parse err | Validation err | p95 |
+|---|---|---:|---:|---:|---:|
+| Qwen3.5-0.8B | raw native tools | **21/22** | 0 | 1 | 2670 ms |
+| Qwen3.5-0.8B | native-repair | 21/22 | 0 | 1 | 2828 ms |
+| Qwen3.5-0.8B | native-adapted tools | 20/22 | 0 | 2 | 3925 ms |
+| Qwen3.5-0.8B | adapted text prompt | 14/22 | 3 | 5 | 1773 ms |
+| Qwen3.5-0.8B | constrained JSON | 13/22 | 0 | 9 | 6123 ms |
+| Qwen3.5-0.8B | constrained-repair | 14/22 | 0 | 8 | 6207 ms |
+| SmolLM2-135M | raw native | 4/22 | 0 | 18 | 1515 ms |
+| SmolLM2-135M | adapted prompt | 4/22 | 1 | 17 | 1642 ms |
+| SmolLM2-135M | constrained JSON | **6/22** | 0 | 16 | 547 ms |
+| SmolLM2-135M | constrained-repair | 5/22 | 0 | 17 | 1542 ms |
 
-**Interpretation:** the 8-case starter is too easy; Qwen3.5-0.8B native tools
-already do well. SmolLM2-135M cannot follow `TOOL_CALL` without stronger
-guidance/constrained decoding. Our heuristic adapter needs model-aware tuning
-(blind renames/enum choice hurt one case). The next iteration must add harder
-cases (multi-tool, nested args, enums, no-call restraint, tool-result follow-up,
-long context) and constrained decoding/repair before claiming value.
+**Interpretation (important):**
+- Qwen3.5-0.8B's native tool API is strong (21/22). Forcing the text
+  `TOOL_CALL` protocol hurts (14/22); constrained JSON answer/tool union also
+  underperforms (13/22) because Qwen too often picks the answer branch and
+  hallucinates. Native-adapted compaction slightly hurt (20/22) and repair did
+  not improve the single miss; blind renaming is not harmless.
+- SmolLM2-135M constrained JSON emits valid JSON reliably/fast (p95 0.55s) but
+  still only 6/22; too weak for general tool calling. Keep as draft/router/
+  classifier/constrained-tiny-output.
+- Product must be **model-aware**: preserve native tool calling for native
+  models; use constrained JSON for non-native models; apply schema compaction
+  only when measured helpful (large catalogs/non-native); validate + repair
+  only when it improves results. Next: RSS measurement, LFM3-1.7B compact tier,
+  tool-catalog scale/retrieval, multi-turn tool-result follow-up, constrained
+  repair with stronger feedback.
 
 ## Phase 1 — prove the schema/constraint layer
 

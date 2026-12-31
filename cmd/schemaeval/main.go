@@ -1,6 +1,6 @@
 // Command schemaeval runs a small JSONL tool-calling benchmark against an
 // OpenAI-compatible local server (e.g. llama-server), comparing raw tool
-// definitions with GoEdgeInfer's compact schema adaptation.
+// definitions, compact schema adaptation, constrained decoding, and repair.
 package main
 
 import (
@@ -40,29 +40,36 @@ type chatMessage struct {
 }
 
 type chatRequest struct {
-	Model       string           `json:"model"`
-	Messages    []chatMessage    `json:"messages"`
-	Temperature float64          `json:"temperature"`
-	MaxTokens   int              `json:"max_tokens,omitempty"`
-	Tools       []map[string]any `json:"tools,omitempty"`
-	ToolChoice  any              `json:"tool_choice,omitempty"`
+	Model          string           `json:"model"`
+	Messages       []chatMessage    `json:"messages"`
+	Temperature    float64          `json:"temperature"`
+	MaxTokens      int              `json:"max_tokens,omitempty"`
+	Tools          []map[string]any `json:"tools,omitempty"`
+	ToolChoice     any              `json:"tool_choice,omitempty"`
+	ResponseFormat any              `json:"response_format,omitempty"`
+}
+
+type nativeToolCall struct {
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
+}
+
+type responseMessage struct {
+	Content   string           `json:"content"`
+	ToolCalls []nativeToolCall `json:"tool_calls"`
+}
+
+type responseChoice struct {
+	Message      responseMessage `json:"message"`
+	FinishReason string          `json:"finish_reason"`
 }
 
 type chatResponse struct {
-	Choices []struct {
-		Message struct {
-			Content   string `json:"content"`
-			ToolCalls []struct {
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
-		} `json:"message"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Usage map[string]any `json:"usage,omitempty"`
-	Error *struct {
+	Choices []responseChoice `json:"choices"`
+	Usage   map[string]any   `json:"usage,omitempty"`
+	Error   *struct {
 		Message string `json:"message"`
 	} `json:"error,omitempty"`
 }
@@ -76,25 +83,61 @@ type caseResult struct {
 	ValidateErr  string `json:"validate_error,omitempty"`
 	Expectation  string `json:"expectation,omitempty"`
 	LatencyMS    int64  `json:"latency_ms"`
+	Attempts     int    `json:"attempts,omitempty"`
 	ResponseText string `json:"response_text,omitempty"`
 	FinishReason string `json:"finish_reason,omitempty"`
+}
+
+type modeInfo struct {
+	native      bool // use the native tools= API
+	raw         bool // native tools are original (not adapted) names/schemas
+	constrained bool // use response_format JSON schema
+	repair      bool // retry with validation feedback
+}
+
+func parseMode(mode string) (modeInfo, error) {
+	switch mode {
+	case "raw":
+		return modeInfo{native: true, raw: true}, nil
+	case "native-repair":
+		return modeInfo{native: true, raw: true, repair: true}, nil
+	case "native-adapted":
+		return modeInfo{native: true}, nil
+	case "native-adapted-repair":
+		return modeInfo{native: true, repair: true}, nil
+	case "adapted":
+		return modeInfo{}, nil
+	case "constrained":
+		return modeInfo{constrained: true}, nil
+	case "repair":
+		return modeInfo{repair: true}, nil
+	case "constrained-repair":
+		return modeInfo{constrained: true, repair: true}, nil
+	default:
+		return modeInfo{}, fmt.Errorf("mode must be raw, native-repair, native-adapted, native-adapted-repair, adapted, constrained, repair, or constrained-repair")
+	}
 }
 
 func main() {
 	server := flag.String("server", "http://127.0.0.1:8080", "llama-server base URL")
 	model := flag.String("model", "local", "model name sent to the server")
 	casesPath := flag.String("cases", "scripts/schema_eval_cases.jsonl", "JSONL cases file")
-	mode := flag.String("mode", "adapted", "raw or adapted")
-	maxTokens := flag.Int("max-tokens", 160, "max response tokens")
+	mode := flag.String("mode", "adapted", "raw, native-repair, native-adapted, native-adapted-repair, adapted, constrained, repair, or constrained-repair")
+	maxTokens := flag.Int("max-tokens", 200, "max response tokens")
+	repairAttempts := flag.Int("repair-attempts", 2, "total attempts for repair modes")
 	timeout := flag.Duration("timeout", 120*time.Second, "per-request timeout")
 	limit := flag.Int("limit", 0, "max cases (0 = all)")
 	jsonOut := flag.String("json-out", "", "write summary JSON to this path")
 	verbose := flag.Bool("verbose", false, "include response text in results")
 	flag.Parse()
 
-	if *mode != "raw" && *mode != "adapted" {
-		fmt.Fprintln(os.Stderr, "mode must be raw or adapted")
+	mi, err := parseMode(*mode)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
+	}
+	if *repairAttempts < 1 {
+		*repairAttempts = 1
 	}
 	cases, err := loadCases(*casesPath)
 	if err != nil {
@@ -107,7 +150,7 @@ func main() {
 	client := &http.Client{Timeout: *timeout}
 	results := make([]caseResult, 0, len(cases))
 	for _, c := range cases {
-		res, err := runCase(client, *server, *model, *mode, *maxTokens, c)
+		res, err := runCase(client, *server, *model, *mode, mi, *maxTokens, *repairAttempts, c)
 		if err != nil {
 			res.Passed = false
 			if res.ParseError == "" {
@@ -118,7 +161,7 @@ func main() {
 			res.ResponseText = ""
 		}
 		results = append(results, res)
-		fmt.Printf("%-28s pass=%-5v tool=%-20s %4dms %s\n", res.ID, res.Passed, res.Tool, res.LatencyMS, firstNonEmpty(res.ValidateErr, res.ParseError))
+		fmt.Printf("%-32s pass=%-5v tool=%-22s att=%d %5dms %s\n", res.ID, res.Passed, res.Tool, res.Attempts, res.LatencyMS, firstNonEmpty(res.ValidateErr, res.ParseError))
 	}
 	passed := 0
 	parseErrors := 0
@@ -201,122 +244,231 @@ func loadCases(path string) ([]evalCase, error) {
 	return out, nil
 }
 
-func runCase(client *http.Client, server, model, mode string, maxTokens int, c evalCase) (caseResult, error) {
-	res := caseResult{ID: c.ID}
-	if c.Expect.NoCall {
-		res.Expectation = "no_call"
-	} else {
-		res.Expectation = c.Expect.Tool
-	}
+func runCase(client *http.Client, server, model, mode string, mi modeInfo, maxTokens, repairAttempts int, c evalCase) (caseResult, error) {
+	res := caseResult{ID: c.ID, Expectation: expectLabel(c.Expect)}
 	tools, err := schema.ParseTools(c.Tools)
 	if err != nil {
 		return res, err
 	}
-	var ad *schema.Adaptation
-	req := chatRequest{
-		Model:       model,
-		Temperature: 0,
-		MaxTokens:   maxTokens,
-	}
+	ad := schema.AdaptTools(tools, schema.AdaptOptions{MaxDescriptionChars: 110, MaxNameLen: 24})
+
+	base := chatRequest{Model: model, Temperature: 0, MaxTokens: maxTokens}
 	if c.MaxTokens > 0 {
-		req.MaxTokens = c.MaxTokens
+		base.MaxTokens = c.MaxTokens
 	}
-	if mode == "adapted" {
-		ad = schema.AdaptTools(tools, schema.AdaptOptions{MaxDescriptionChars: 110, MaxNameLen: 24})
-		req.Messages = []chatMessage{
-			{Role: "system", Content: ad.SystemPrompt()},
-			{Role: "user", Content: c.Prompt},
-		}
-	} else {
-		req.Messages = []chatMessage{
+	var messages []chatMessage
+	switch {
+	case mi.native:
+		messages = []chatMessage{
 			{Role: "system", Content: "You are a helpful assistant. Call a tool only when it is needed. If no tool is needed, answer normally."},
 			{Role: "user", Content: c.Prompt},
 		}
-		req.Tools = toOpenAITools(tools)
-		req.ToolChoice = "auto"
-	}
-	start := time.Now()
-	var resp chatResponse
-	if err := postJSON(client, strings.TrimRight(server, "/")+"/v1/chat/completions", req, &resp); err != nil {
-		res.LatencyMS = time.Since(start).Milliseconds()
-		return res, err
-	}
-	res.LatencyMS = time.Since(start).Milliseconds()
-	if resp.Error != nil && resp.Error.Message != "" {
-		return res, fmt.Errorf("server error: %s", resp.Error.Message)
-	}
-	if len(resp.Choices) == 0 {
-		return res, fmt.Errorf("server returned no choices")
-	}
-	choice := resp.Choices[0]
-	res.FinishReason = choice.FinishReason
-	res.ResponseText = choice.Message.Content
-	var calls []schema.ToolCall
-	for _, tc := range choice.Message.ToolCalls {
-		args := map[string]any{}
-		if strings.TrimSpace(tc.Function.Arguments) != "" {
-			if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
-				res.ParseError = "native tool call arguments: " + err.Error()
-				continue
-			}
+		if mi.raw {
+			base.Tools = toOpenAITools(tools)
+		} else {
+			base.Tools = toAdaptedOpenAITools(ad)
 		}
-		calls = append(calls, schema.ToolCall{Name: tc.Function.Name, Arguments: args})
+		base.ToolChoice = "auto"
+	case mi.constrained:
+		sys := ad.SystemPromptJSON()
+		messages = []chatMessage{{Role: "system", Content: sys}, {Role: "user", Content: c.Prompt}}
+		base.ResponseFormat = structuredResponseFormat(ad)
+	default:
+		messages = []chatMessage{{Role: "system", Content: ad.SystemPrompt()}, {Role: "user", Content: c.Prompt}}
 	}
-	if len(calls) == 0 {
-		var parseErr error
-		calls, parseErr = schema.ParseToolCalls(choice.Message.Content)
-		if parseErr != nil {
-			res.ParseError = parseErr.Error()
+
+	attempts := 1
+	if mi.repair {
+		attempts = repairAttempts
+	}
+	var totalMS int64
+	var lastParseErr, lastValidateErr, lastTool, lastFinish, lastText string
+	var lastArgs map[string]any
+
+	for attempt := 1; attempt <= attempts; attempt++ {
+		req := base
+		req.Messages = append([]chatMessage(nil), messages...)
+		start := time.Now()
+		var resp chatResponse
+		err := postJSON(client, strings.TrimRight(server, "/")+"/v1/chat/completions", req, &resp)
+		elapsed := time.Since(start).Milliseconds()
+		totalMS += elapsed
+		res.Attempts = attempt
+		if err != nil {
+			res.LatencyMS = totalMS
+			return res, err
 		}
-	}
-	if c.Expect.NoCall {
-		if len(calls) == 0 && res.ParseError == "" {
+		if resp.Error != nil && resp.Error.Message != "" {
+			res.LatencyMS = totalMS
+			return res, fmt.Errorf("server error: %s", resp.Error.Message)
+		}
+		if len(resp.Choices) == 0 {
+			res.LatencyMS = totalMS
+			return res, fmt.Errorf("server returned no choices")
+		}
+		choice := resp.Choices[0]
+		lastFinish = choice.FinishReason
+		lastText = choice.Message.Content
+
+		passed, tool, args, parseErr, validateErr := scoreChoice(mi, ad, tools, c.Expect, choice)
+		lastTool, lastArgs, lastParseErr, lastValidateErr = tool, args, parseErr, validateErr
+		if passed {
 			res.Passed = true
-		} else if len(calls) > 0 {
-			res.ValidateErr = "called a tool when no_call expected"
-			res.Tool = calls[0].Name
+			res.Tool = tool
+			res.Arguments = args
+			res.LatencyMS = totalMS
+			res.ResponseText = lastText
+			res.FinishReason = lastFinish
+			return res, nil
 		}
-		return res, nil
+		if attempt == attempts {
+			break
+		}
+		reason := firstNonEmpty(validateErr, parseErr, "response was not accepted")
+		assistantText := choice.Message.Content
+		if assistantText == "" && len(choice.Message.ToolCalls) > 0 {
+			b, _ := json.Marshal(choice.Message.ToolCalls)
+			assistantText = string(b)
+		}
+		messages = append(messages,
+			chatMessage{Role: "assistant", Content: assistantText},
+			chatMessage{Role: "user", Content: repairPrompt(mi, reason)},
+		)
+	}
+	res.LatencyMS = totalMS
+	res.Tool = lastTool
+	res.Arguments = lastArgs
+	res.ParseError = lastParseErr
+	res.ValidateErr = lastValidateErr
+	res.ResponseText = lastText
+	res.FinishReason = lastFinish
+	return res, nil
+}
+
+func scoreChoice(mi modeInfo, ad *schema.Adaptation, tools []schema.Tool, expect expectation, choice responseChoice) (bool, string, map[string]any, string, string) {
+	var calls []schema.ToolCall
+	var parseErr string
+	if mi.native {
+		for _, tc := range choice.Message.ToolCalls {
+			args := map[string]any{}
+			if strings.TrimSpace(tc.Function.Arguments) != "" {
+				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
+					parseErr = "native tool call arguments: " + err.Error()
+					continue
+				}
+			}
+			calls = append(calls, schema.ToolCall{Name: tc.Function.Name, Arguments: args})
+		}
 	}
 	if len(calls) == 0 {
-		if res.ParseError == "" {
-			res.ValidateErr = "no tool call found in response"
+		var err error
+		calls, err = schema.ParseToolCalls(choice.Message.Content)
+		if err != nil {
+			parseErr = err.Error()
 		}
-		return res, nil
+	}
+	if expect.NoCall {
+		if len(calls) == 0 && parseErr == "" {
+			return true, "", nil, "", ""
+		}
+		if len(calls) > 0 {
+			return false, calls[0].Name, calls[0].Arguments, "", "called a tool when no_call expected"
+		}
+		return false, "", nil, parseErr, ""
+	}
+	if len(calls) == 0 {
+		if parseErr == "" {
+			return false, "", nil, "", "no tool call found in response"
+		}
+		return false, "", nil, parseErr, ""
 	}
 	call := calls[0]
-	if mode == "adapted" {
+	tool := call.Name
+	args := call.Arguments
+	if !mi.raw {
 		restored, err := ad.Resolve(call)
 		if err != nil {
-			res.Tool = call.Name
-			res.ValidateErr = err.Error()
-			return res, nil
+			return false, call.Name, call.Arguments, "", err.Error()
 		}
 		call = restored
+		tool = call.Name
+		args = call.Arguments
 	} else if err := schema.ValidateCallAgainstTools(tools, call); err != nil {
-		res.Tool = call.Name
-		res.ValidateErr = err.Error()
-		return res, nil
+		return false, call.Name, call.Arguments, "", err.Error()
 	}
-	res.Tool = call.Name
-	res.Arguments = call.Arguments
-	if call.Name != c.Expect.Tool {
-		res.ValidateErr = fmt.Sprintf("wrong tool: got %q want %q", call.Name, c.Expect.Tool)
-		return res, nil
+	if call.Name != expect.Tool {
+		return false, tool, args, "", fmt.Sprintf("wrong tool: got %q want %q", call.Name, expect.Tool)
 	}
-	for k, want := range c.Expect.Arguments {
+	for k, want := range expect.Arguments {
 		got, ok := call.Arguments[k]
 		if !ok {
-			res.ValidateErr = fmt.Sprintf("missing expected argument %q", k)
-			return res, nil
+			return false, tool, args, "", fmt.Sprintf("missing expected argument %q", k)
 		}
 		if !valuesEqual(got, want) {
-			res.ValidateErr = fmt.Sprintf("argument %q: got %v want %v", k, got, want)
-			return res, nil
+			return false, tool, args, "", fmt.Sprintf("argument %q: got %v want %v", k, got, want)
 		}
 	}
-	res.Passed = true
-	return res, nil
+	return true, tool, args, "", ""
+}
+
+func repairPrompt(mi modeInfo, reason string) string {
+	format := "Return one corrected call on a single TOOL_CALL line using only the provided tool and argument names, or answer normally with no tool call if none is needed."
+	if mi.constrained {
+		format = "Return only one corrected JSON object: a tool call {\"name\":\"...\",\"arguments\":{...}} or {\"answer\":\"...\"} if no tool is needed."
+	} else if mi.native {
+		format = "Use the provided native tool interface to call one valid tool, or answer directly without a tool call if none is needed."
+	}
+	return "Your previous response was not accepted: " + reason + ". Re-read the tools and the user request. " + format
+}
+
+func toAdaptedOpenAITools(ad *schema.Adaptation) []map[string]any {
+	out := make([]map[string]any, 0, len(ad.Tools))
+	for _, t := range ad.Tools {
+		fn := map[string]any{"name": t.Name, "parameters": map[string]any(t.Parameters)}
+		if t.Description != "" {
+			fn["description"] = t.Description
+		}
+		out = append(out, map[string]any{"type": "function", "function": fn})
+	}
+	return out
+}
+
+func structuredResponseFormat(ad *schema.Adaptation) map[string]any {
+	branches := make([]any, 0, len(ad.Tools)+1)
+	for _, t := range ad.Tools {
+		branches = append(branches, map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"name":      map[string]any{"type": "string", "enum": []any{t.Name}},
+				"arguments": map[string]any(t.Parameters),
+			},
+			"required":             []any{"name", "arguments"},
+			"additionalProperties": false,
+		})
+	}
+	branches = append(branches, map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"answer": map[string]any{"type": "string"},
+		},
+		"required":             []any{"answer"},
+		"additionalProperties": false,
+	})
+	return map[string]any{
+		"type": "json_schema",
+		"json_schema": map[string]any{
+			"name":   "goedgeinfer_tool_or_answer",
+			"strict": true,
+			"schema": map[string]any{"anyOf": branches},
+		},
+	}
+}
+
+func expectLabel(e expectation) string {
+	if e.NoCall {
+		return "no_call"
+	}
+	return e.Tool
 }
 
 func toOpenAITools(tools []schema.Tool) []map[string]any {

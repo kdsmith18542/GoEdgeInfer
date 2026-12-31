@@ -28,11 +28,25 @@ no metering, no cloud dependency, no telemetry.
    `llama-server`, raw vs adapted mode, per-case pass/fail, parse/validation
    errors, p50/p95 latency, JSON output.
 
-Initial smoke result (8 simple cases, 2 CPU threads, Qwen3.5-0.8B Q4_K_M):
-raw native tools **8/8**, adapted prompt **7/8**, SmolLM2-135M adapted
-**2/8** (only no-call cases; it does not emit `TOOL_CALL` reliably). This is
-why the next work is constrained decoding/repair and harder cases — the
-problem is not considered solved.
+22-case eval results (2 CPU threads, Qwen3.5-0.8B Q4_K_M / SmolLM2-135M,
+thermal guard 78 °C, peak 73 °C):
+
+| Model | Mode | Pass | p95 |
+|---|---|---:|---:|
+| Qwen3.5-0.8B | raw native tools | **21/22** | 2.67 s |
+| Qwen3.5-0.8B | native-repair | 21/22 | 2.83 s |
+| Qwen3.5-0.8B | native-adapted tools | 20/22 | 3.93 s |
+| Qwen3.5-0.8B | adapted text prompt | 14/22 | 1.77 s |
+| Qwen3.5-0.8B | constrained JSON (`response_format`) | 13/22 | 6.12 s |
+| SmolLM2-135M | constrained JSON | 6/22 | 0.55 s |
+| SmolLM2-135M | adapted text prompt | 4/22 | 1.64 s |
+
+Key finding: Qwen3.5-0.8B's **native tool API is strong** (21/22); forcing a
+text `TOOL_CALL` protocol or JSON answer/tool union hurts it. SmolLM2-135M can
+emit constrained JSON but is too weak for general tool calling (6/22). So the
+gateway must be **model-aware** — preserve native tool calling where available,
+use constrained JSON only for non-native models, and apply schema adaptation
+selectively. The problem is not considered solved; see `plan.md` Phase 1.
 
 ## Footprint-first model targets
 
@@ -57,11 +71,15 @@ go test ./internal/schema ./cmd/schemaeval
 # run the schema eval against a local llama-server (example: Qwen3.5-0.8B)
 llama-server -m models/Qwen3.5-0.8B-Q4_K_M.gguf --port 8080 -c 2048 -t 2 -ngl 0 --reasoning off
 go run ./cmd/schemaeval --server http://127.0.0.1:8080 --mode raw
+go run ./cmd/schemaeval --server http://127.0.0.1:8080 --mode native-adapted
 go run ./cmd/schemaeval --server http://127.0.0.1:8080 --mode adapted
+go run ./cmd/schemaeval --server http://127.0.0.1:8080 --mode constrained
 ```
 
-The harness reads `scripts/schema_eval_cases.jsonl` by default and supports
-`--json-out`, `--limit`, `--max-tokens`, and `--timeout`.
+Modes: `raw`, `native-repair`, `native-adapted`, `native-adapted-repair`,
+`adapted`, `constrained`, `repair`, `constrained-repair`. The harness reads
+`scripts/schema_eval_cases.jsonl` (22 cases) by default and supports
+`--json-out`, `--limit`, `--max-tokens`, `--repair-attempts`, and `--timeout`.
 
 ## What works today
 
