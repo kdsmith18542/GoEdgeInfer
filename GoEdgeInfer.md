@@ -66,7 +66,8 @@ Current code:
   `DirectResponse` verbatim value-copy, `RequireApproval` escalation,
   `MaxTools` lexical tool retrieval for large catalogs, `tool_choice`
   enforcement (`required`/`none`/named function), and opt-in `VerifyGrounding`
-  fact verification with bounded correction and fail-closed 422, plus SSE
+  fact verification with bounded correction and fail-closed 422 (heuristic
+  extraction or explicit handler `GroundedResult.RequiredFacts`), plus SSE
   streaming (live no-tools passthrough, buffered validated tool-mode chunks);
   stateless MCP Streamable-HTTP legacy endpoint (`POST /mcp`: initialize,
   ping, tools/list, tools/call) exposing registered tools with schema

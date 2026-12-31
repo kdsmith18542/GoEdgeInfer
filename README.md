@@ -42,7 +42,8 @@ no metering, no cloud dependency, no telemetry.
    at top-8). Optional `--verify-grounding` checks that final answers contain
    salient facts from executed tool results (numbers, short values, acronyms),
    runs bounded corrective turns naming missing facts, and fails closed with
-   422 if still ungrounded. Supports SSE streaming: live passthrough when no
+   422 if still ungrounded; handlers can declare explicit required facts via
+   `GroundedResult` for field-level policy. Supports SSE streaming: live passthrough when no
    tools are sent, and validated/buffered OpenAI `chat.completion.chunk` SSE
    for tool-mode responses. Enforces OpenAI `tool_choice` (`auto`, `required`,
    `none`, named function) with repair across all strategies. OpenAI Python

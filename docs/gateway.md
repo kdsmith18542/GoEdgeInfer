@@ -154,9 +154,20 @@ naming the missing facts; if the answer is still ungrounded it returns HTTP
 checks report `X-GoEdgeInfer-Grounding: verified|repaired`.
 
 This is a heuristic and opt-in: handlers that return large/noisy records
-should format the facts they want checked or use `DirectResponse` (which
-bypasses model rewriting entirely). Grounding correction does not execute
-additional tool calls; a correction that returns tool calls fails with 422.
+should set explicit required facts with `GroundedResult` or use
+`DirectResponse` (which bypasses model rewriting entirely). Grounding
+correction does not execute additional tool calls; a correction that returns
+tool calls fails with 422.
+
+#### Explicit field-level policy (`GroundedResult`)
+
+A handler can return `gateway.GroundedResult{Value: ..., RequiredFacts:
+[]string{...}}`. For that tool result, `RequiredFacts` replaces heuristic fact
+extraction from `Value`; explicit facts are always required even if they also
+appear in the user prompt. Facts use the same matcher (numeric equivalence,
+case-insensitive word-boundary substring for strings/phrases). An empty
+`RequiredFacts` list means no facts are required for that result.
+`DirectResponse` still bypasses model rewriting and grounding.
 
 ### Deterministic value-copy (`DirectResponse`)
 

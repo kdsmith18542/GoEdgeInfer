@@ -30,6 +30,16 @@ type DirectResponse struct {
 	Content string
 }
 
+// GroundedResult wraps a tool handler result with an explicit list of required
+// facts for grounding verification. When returned, RequiredFacts replaces
+// heuristic fact extraction from Value and explicit facts are enforced even if
+// they also appear in the user prompt. An empty RequiredFacts means no facts
+// are required from this tool result.
+type GroundedResult struct {
+	Value         any
+	RequiredFacts []string
+}
+
 // RequireApproval marks tool names as requiring human approval. If the model
 // calls one of these tools, the gateway does not execute it and returns the
 // tool call to the caller with X-GoEdgeInfer-Approval-Required set.
@@ -73,6 +83,18 @@ func asDirectResponse(v any) (DirectResponse, bool) {
 		}
 	}
 	return DirectResponse{}, false
+}
+
+func asGroundedResult(v any) (GroundedResult, bool) {
+	switch x := v.(type) {
+	case GroundedResult:
+		return x, true
+	case *GroundedResult:
+		if x != nil {
+			return *x, true
+		}
+	}
+	return GroundedResult{}, false
 }
 
 func directChatResponse(prev *ChatResponse, content string) *ChatResponse {

@@ -114,7 +114,11 @@ orchestration, training foundation models.
   `tools/list`, `tools/call`) with `RegisterToolSpec` schemas, built-in specs,
   argument validation, `DirectResponse`/error results, approval refusal,
   JSON/batch/notification transport handling; modern 2026-07-28
-  `server/discover`/`_meta` era and SSE responses remain future. Model worker
+  `server/discover`/`_meta` era and SSE responses remain future. Grounding
+  field-level policy: `GroundedResult{Value, RequiredFacts}` lets handlers
+  specify exact facts (numeric/token/phrase) replacing heuristic extraction;
+  explicit facts enforced even if in user prompt; empty list disables
+  requirements; DirectResponse still bypasses. Tests + docs updated. Model worker
   isolation: opt-in `execution_provider.isolation: subprocess` runs ONNX work
   in a separate `--model-worker` process over private pipe fds 3/4 (multiplexed
   gob, concurrent Predict, context cancel), child sets Linux no_new_privs,

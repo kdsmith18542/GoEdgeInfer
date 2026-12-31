@@ -339,7 +339,7 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 	if !g.ExecuteTools || g.MaxToolRounds <= 0 {
 		return 0, nil, "", nil
 	}
-	var toolResults []string
+	var toolResults []groundingSource
 	rounds := 0
 	for rounds < g.MaxToolRounds {
 		calls := (*resp).Choices[0].Message.ToolCalls
@@ -363,12 +363,21 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 				}
 			}
 			val, err := g.executeTool(ctx, tc.Function.Name, args)
+			explicitFacts := []string(nil)
+			explicitGrounding := false
 			if err != nil {
 				val = map[string]any{"error": err.Error()}
-			} else if len(calls) == 1 {
-				if dr, ok := asDirectResponse(val); ok {
-					direct = true
-					directContent = dr.Content
+			} else {
+				if gr, ok := asGroundedResult(val); ok {
+					val = gr.Value
+					explicitFacts = gr.RequiredFacts
+					explicitGrounding = true
+				}
+				if len(calls) == 1 {
+					if dr, ok := asDirectResponse(val); ok {
+						direct = true
+						directContent = dr.Content
+					}
 				}
 			}
 			if direct {
@@ -376,8 +385,12 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 			}
 			b, _ := json.Marshal(val)
 			results[i] = string(b)
-			if err == nil && len(calls) > 0 {
-				toolResults = append(toolResults, results[i])
+			if err == nil {
+				toolResults = append(toolResults, groundingSource{
+					raw:      results[i],
+					explicit: explicitGrounding,
+					required: explicitFacts,
+				})
 			}
 		}
 		if direct {
@@ -436,9 +449,9 @@ func (g *Gateway) callStrategy(req ChatRequest, tools []schema.Tool, ad *schema.
 
 // verifyGrounding checks that the final answer includes salient facts from
 // executed tool results, giving the model bounded correction attempts.
-func (g *Gateway) verifyGrounding(req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse, toolResults []string, userText string) (string, error) {
+func (g *Gateway) verifyGrounding(req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse, toolResults []groundingSource, userText string) (string, error) {
 	content := (*resp).Choices[0].Message.Content
-	missing := missingGroundingFacts(content, toolResults, userText)
+	missing := missingGroundingFactsForSources(content, toolResults, userText)
 	if len(missing) == 0 {
 		return "verified", nil
 	}
@@ -465,7 +478,7 @@ func (g *Gateway) verifyGrounding(req *ChatRequest, tools []schema.Tool, ad *sch
 			return "", fmt.Errorf("grounding correction returned tool calls instead of a final answer")
 		}
 		content = newResp.Choices[0].Message.Content
-		missing = missingGroundingFacts(content, toolResults, userText)
+		missing = missingGroundingFactsForSources(content, toolResults, userText)
 		if len(missing) == 0 {
 			*resp = newResp
 			return "repaired", nil
