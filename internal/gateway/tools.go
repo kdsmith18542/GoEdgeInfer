@@ -175,28 +175,28 @@ func builtinTool(name string) (ToolHandler, string, map[string]any, bool) {
 	switch name {
 	case "echo":
 		return func(_ context.Context, args map[string]any) (any, error) {
-				return map[string]any{"text": args["text"]}, nil
-			}, "Echo text back.", map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"text": map[string]any{"type": "string"},
-				},
-				"required":             []any{"text"},
-				"additionalProperties": false,
-			}, true
+			return map[string]any{"text": args["text"]}, nil
+		}, "Echo text back.", map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"text": map[string]any{"type": "string"},
+			},
+			"required":             []any{"text"},
+			"additionalProperties": false,
+		}, true
 	case "get_time":
 		return func(_ context.Context, _ map[string]any) (any, error) {
-				now := time.Now().UTC()
-				return map[string]any{
-					"utc":   now.Format(time.RFC3339),
-					"unix":  now.Unix(),
-					"human": now.Format("2006-01-02 15:04:05 UTC"),
-				}, nil
-			}, "Get current UTC time.", map[string]any{
-				"type":                 "object",
-				"properties":           map[string]any{},
-				"additionalProperties": false,
-			}, true
+			now := time.Now().UTC()
+			return map[string]any{
+				"utc":   now.Format(time.RFC3339),
+				"unix":  now.Unix(),
+				"human": now.Format("2006-01-02 15:04:05 UTC"),
+			}, nil
+		}, "Get current UTC time.", map[string]any{
+			"type":                 "object",
+			"properties":           map[string]any{},
+			"additionalProperties": false,
+		}, true
 	default:
 		return nil, "", nil, false
 	}
