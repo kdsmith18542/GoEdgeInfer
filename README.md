@@ -1,5 +1,11 @@
 # GoEdgeInfer
 
+[![CI](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/ci.yml)
+[![Security](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/security.yml/badge.svg?branch=master)](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/security.yml)
+[![CodeQL](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/codeql.yml/badge.svg?branch=master)](https://github.com/kdsmith18542/GoEdgeInfer/actions/workflows/codeql.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/kdsmith18542/GoEdgeInfer)](go.mod)
+
 A metered, multi-tenant inference server for quantized small models on
 CPU-only edge hardware. Single Go binary: load a model, serve predictions over
 HTTP or gRPC, pay per use.
@@ -126,10 +132,11 @@ gofmt -l .
 
 CI runs protobuf generation, ONNX test-model creation, `gofmt`, `go vet`,
 `go test -race`, golangci-lint, and a no-private-keys check. A separate
-Security workflow runs gitleaks over the working tree and git history. Branch
-protection on `master` requires the `checks` and `secret-scan` status checks.
-Local ops and internal planning notes live in the gitignored `internal-docs/`
-directory (never committed).
+Security workflow runs gitleaks over the working tree and git history, and
+CodeQL analyzes the Go code on push/PR and weekly. Branch protection on
+`master` requires the `checks` and `secret-scan` status checks. Local ops and
+internal planning notes live in the gitignored `internal-docs/` directory
+(never committed).
 
 ## Docs
 

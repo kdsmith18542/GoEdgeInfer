@@ -46,8 +46,9 @@ a demonstrated impact.
   any real deployment.
 - CI rejects tracked `*.key`/`*.pem` files and PEM private-key blocks.
   GitHub-native secret scanning and push protection are enabled on the
-  repository, and `.github/workflows/security.yml` runs gitleaks over the
-  working tree and git history.
+  repository, `.github/workflows/security.yml` runs gitleaks over the working
+  tree and git history, and `.github/workflows/codeql.yml` runs CodeQL code
+  scanning on push/PR and weekly.
 - **Historical test fixtures (corrected record):** `configs/server.key`,
   `configs/public_key.pem`, `configs/server.crt`, and `configs/ca.crt` were
   synthetic placeholder fixtures added in the 2025-07 initial development
