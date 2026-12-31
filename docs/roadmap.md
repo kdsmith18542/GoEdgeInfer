@@ -26,7 +26,8 @@
   - RSS measured: Qwen 0.8B ~1.0→1.18 GiB, Smol 135M ~0.46→0.53 GiB, LFM3
     ~1.86→1.97 GiB (llama-server, ctx 2048/4096, cache 64MiB).
   - Added `cmd/edgegateway` + `internal/gateway` model-aware proxy (native vs
-    constrained JSON, schema validation, repair, non-streaming) + allowlisted
+    constrained JSON, schema validation, repair; SSE streaming added later)
+    + allowlisted
     tool loop (built-ins echo/get_time, unregistered calls returned to client);
     real Qwen smoke completed echo/get_time loops in 1 round.
   - Added `DirectResponse` verbatim value-copy, `RequireApproval` /
