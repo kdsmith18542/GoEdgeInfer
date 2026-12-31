@@ -86,6 +86,9 @@
     completion (success or error), recovery lists pending tasks without
     deleting, preserves model version, no re-enqueue drain loop, enqueue
     errors fail closed.
+  - Batch inference handler fixed: submits raw per-item inputs to the worker
+    pool (previously passed a `*worker.Task` wrapper as model input); test
+    captures raw arrays at the engine.
 
 ## Now — prove the schema/constraint layer
 
