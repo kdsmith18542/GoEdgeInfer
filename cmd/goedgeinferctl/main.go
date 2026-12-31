@@ -15,8 +15,9 @@ import (
 )
 
 var (
-	serverURL = flag.String("server", os.Getenv("GOEDGEINFER_SERVER"), "GoEdgeInfer server URL (e.g. http://localhost:8080)")
-	apiKey    = flag.String("apikey", os.Getenv("GOEDGEINFER_APIKEY"), "API key for authentication")
+	serverURL   = flag.String("server", os.Getenv("GOEDGEINFER_SERVER"), "GoEdgeInfer server URL (e.g. http://localhost:8080)")
+	apiKey      = flag.String("apikey", os.Getenv("GOEDGEINFER_APIKEY"), "API key for authentication")
+	bearerToken = flag.String("token", os.Getenv("GOEDGEINFER_TOKEN"), "Bearer JWT for management endpoints (optional)")
 )
 
 var doRequest = func(method, path string, body interface{}) ([]byte, error) {
@@ -33,6 +34,9 @@ var doRequest = func(method, path string, body interface{}) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("X-API-Key", *apiKey)
+	if *bearerToken != "" {
+		req.Header.Set("Authorization", "Bearer "+*bearerToken)
+	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -136,16 +140,18 @@ func runCLI(args []string, stdout io.Writer) int {
 	fs.SetOutput(stdout)
 	serverFlag := fs.String("server", os.Getenv("GOEDGEINFER_SERVER"), "GoEdgeInfer server URL (e.g. http://localhost:8080)")
 	apiKeyFlag := fs.String("apikey", os.Getenv("GOEDGEINFER_APIKEY"), "API key for authentication")
+	tokenFlag := fs.String("token", os.Getenv("GOEDGEINFER_TOKEN"), "Bearer JWT for management endpoints (optional)")
 	if err := fs.Parse(args[1:]); err != nil {
 		_, _ = stdout.Write([]byte(err.Error() + "\n"))
 		return 1
 	}
 	// doRequest reads the package-level values; publish the parsed flags so
-	// --server/--apikey are not silently ignored.
+	// --server/--apikey/--token are not silently ignored.
 	*serverURL = *serverFlag
 	*apiKey = *apiKeyFlag
+	*bearerToken = *tokenFlag
 	if *serverURL == "" || *apiKey == "" || len(fs.Args()) == 0 {
-		_, _ = stdout.Write([]byte("Usage: goedgeinferctl --server <url> --apikey <key> <command> [args...]\n"))
+		_, _ = stdout.Write([]byte("Usage: goedgeinferctl --server <url> --apikey <key> [--token <jwt>] <command> [args...]\n"))
 		return 1
 	}
 	switch fs.Arg(0) {
