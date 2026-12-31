@@ -16,9 +16,12 @@
 
 - Management routes under `/api/v1/mgmt/*` use `JWTMiddleware` only when
   `jwt.enabled` is true. The middleware requires
-  `Authorization: Bearer <token>`, validates HS256 with `jwt.secret` (RS256
-  code exists but no public key is wired through config), and optionally
-  checks issuer, audience, `require_role`, and `require_scope` claims.
+  `Authorization: Bearer <token>` and pins the configured algorithm
+  (`jwt.WithValidMethods`): HS256 with `jwt.secret`, or RS256 with
+  `jwt.public_key_pem` (inline PEM or file path, RSA ≥2048 bits) or
+  `jwt.jwks_url` (cached JWKS, `kid` selection, RSA ≥2048 bits). It checks
+  issuer, audience (string or array), exact `role`, and exact space-delimited
+  or array `scope` claims when configured.
 - `role`/`scope` checks in the middleware return `403`; missing/invalid token
   returns `401`.
 - Handler-level role checks: `/api/v1/mgmt/system/config` requires role
@@ -99,7 +102,8 @@ goedgeinferctl batch-infer data.jsonl mnist_model latest table
 goedgeinferctl jwt generate mysecret HS256 myorg goedgeinfer admin manage 60
 ```
 
-Note: `goedgeinferctl` sends only `X-API-Key`, not a Bearer token. Management
-commands (`reload`, `list-remote`, `upload-remote`, `delete-remote`,
-`cleanup-cache`) only work directly when `jwt.enabled` is false (or behind a
-proxy that injects the Authorization header).
+Note: `goedgeinferctl` sends `X-API-Key` plus `Authorization: Bearer` when
+`--token` / `GOEDGEINFER_TOKEN` is set. Management commands (`reload`,
+`list-remote`, `upload-remote`, `delete-remote`, `cleanup-cache`) against a
+server with `jwt.enabled: true` need a token satisfying the configured
+issuer/audience/role/scope (local `jwt generate` mints HS256 tokens).

@@ -101,7 +101,12 @@ orchestration, training foundation models.
   `--token` / `GOEDGEINFER_TOKEN` sends `Authorization: Bearer` for management
   endpoints when JWT is enabled (tested). Cleanup: removed stale
   `.github/chatmodes` files; default `configs/config.yaml` ships empty pipeline
-  (shared pre/post list previously errored on ordinary models). Model worker
+  (shared pre/post list previously errored on ordinary models). JWT RS256/JWKS
+  wired: `jwt.public_key_pem` (inline PEM or file, RSA ≥2048) and
+  `jwt.jwks_url` (5m cache, kid lookup, 10s min refresh, ≥2048 RSA);
+  `jwt.WithValidMethods` pins algorithm; audience string/array, exact
+  role/scope claim parsing fixed; tests for static/JWKS/rotation/weak keys/
+  scope leak. Model worker
   isolation: opt-in `execution_provider.isolation: subprocess` runs ONNX work
   in a separate `--model-worker` process over private pipe fds 3/4 (multiplexed
   gob, concurrent Predict, context cancel), child sets Linux no_new_privs,

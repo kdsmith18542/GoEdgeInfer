@@ -83,6 +83,8 @@ func SetupRoutes(r *gin.Engine, api *API, apiKey string, jwtCfg config.JWTConfig
 	if jwtCfg.Enabled {
 		mgmt.Use(middleware.JWTMiddleware(middleware.JWTConfig{
 			Secret:       jwtCfg.Secret,
+			PublicKeyPem: jwtCfg.PublicKeyPem,
+			JWKSURL:      jwtCfg.JWKSURL,
 			Algorithm:    jwtCfg.Algorithm,
 			Audience:     jwtCfg.Audience,
 			Issuer:       jwtCfg.Issuer,

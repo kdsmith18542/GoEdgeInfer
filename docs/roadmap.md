@@ -94,6 +94,11 @@
     registration.
   - CLI JWT support: `--token` / `GOEDGEINFER_TOKEN` sends `Authorization:
     Bearer` alongside `X-API-Key` (tested end-to-end against httptest).
+  - JWT RS256/JWKS hardened: static PEM/file and JWKS config wired (RSA
+    ≥2048 bits, 5m key cache, kid selection/refresh with 10s floor), algorithm
+    pinned via WithValidMethods, audience string/array + exact role/scope
+    parsing, weak/missing key fail-closed; tests cover static/JWKS/rotation/
+    algorithm-confusion/scope prefix leaks.
   - Cleanup: removed stale `.github/chatmodes/` prompt files; default
     `configs/config.yaml` uses `pipeline: []` (shared pre/post list previously
     errored on ordinary models); docs/pipeline updated.
