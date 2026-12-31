@@ -370,6 +370,26 @@ func stringSliceToAny(in []string) []any {
 	return out
 }
 
+// ToolHints renders a compact one-line summary of original tool names/args for
+// repair feedback prompts.
+func ToolHints(tools []Tool) string {
+	parts := make([]string, 0, len(tools))
+	for _, t := range tools {
+		req, _ := schemaStrings(t.Parameters["required"])
+		parts = append(parts, fmt.Sprintf("%s(%s)", t.Name, renderArgsCompact(t.Parameters, req)))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// ToolHints renders a compact summary of the adapted tool names/args.
+func (a *Adaptation) ToolHints() string {
+	parts := make([]string, 0, len(a.Tools))
+	for _, t := range a.Tools {
+		parts = append(parts, fmt.Sprintf("%s(%s)", t.Name, renderArgsCompact(t.Parameters, t.Required)))
+	}
+	return strings.Join(parts, "; ")
+}
+
 // StructuredResponseFormat builds an OpenAI response_format json_schema union:
 // either an adapted tool call {"name":...,"arguments":...} or {"answer":...}.
 func StructuredResponseFormat(a *Adaptation) map[string]any {

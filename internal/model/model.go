@@ -1,14 +1,10 @@
 package model
 
 import (
-	"crypto/ecdsa"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/hex"
-	"encoding/pem"
 	"fmt"
 	"io"
-	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +15,7 @@ import (
 	"errors"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/config"
+	"github.com/kdsmith18542/GoEdgeInfer/internal/security"
 	"github.com/kdsmith18542/GoEdgeInfer/pkg/logging"
 	"github.com/kdsmith18542/GoEdgeInfer/pkg/metrics"
 	"go.opentelemetry.io/otel/attribute"
@@ -134,6 +131,19 @@ func (m *ModelManager) LoadModel(id, version, path string, inputShape, outputSha
 		Metadata:    metadata,
 	}
 
+	// Verify before registering: on failure nothing is retrievable.
+	sigCfg := signatureConfig(metadata)
+	if sigCfg != nil && sigCfg.SignatureVerification.Enabled {
+		verr := verifyModelSignature(path, sigCfg)
+		if verr != nil {
+			metrics.ModelLoadCounter.WithLabelValues(id, version, "error").Inc()
+			if span != nil {
+				span.RecordError(verr)
+			}
+			return nil, fmt.Errorf("signature verification failed: %w", verr)
+		}
+	}
+
 	m.models[key] = model
 	logging.Info("Model loaded successfully", "model_id", id, "version", version, "path", path, "sha256", checksum)
 	metrics.ModelLoadCounter.WithLabelValues(id, version, "success").Inc()
@@ -141,20 +151,33 @@ func (m *ModelManager) LoadModel(id, version, path string, inputShape, outputSha
 	if span != nil {
 		span.SetAttributes(attribute.String("sha256", checksum))
 	}
-
-	// Signature verification (if enabled)
-	if cfg, ok := metadata["config"].(*config.Config); ok && cfg.SignatureVerification.Enabled {
-		sigPath := path + ".sig"
-		pubKeyPath := cfg.SignatureVerification.PublicKeyPem
-		if err := verifySignature(path, sigPath, pubKeyPath); err != nil {
-			metrics.ModelLoadCounter.WithLabelValues(id, version, "error").Inc()
-			if span != nil {
-				span.RecordError(err)
-			}
-			return nil, fmt.Errorf("signature verification failed: %w", err)
-		}
-	}
 	return model, nil
+}
+
+func signatureConfig(metadata map[string]interface{}) *config.Config {
+	if cfg, ok := metadata["config"].(*config.Config); ok && cfg != nil {
+		return cfg
+	}
+	return config.AppConfig
+}
+
+func verifyModelSignature(modelPath string, cfg *config.Config) error {
+	pubKeyPath := strings.TrimSpace(cfg.SignatureVerification.PublicKeyPem)
+	if pubKeyPath == "" {
+		return errors.New("signature verification enabled but public_key_pem is empty")
+	}
+	verifier, err := security.NewModelVerifier(true, pubKeyPath)
+	if err != nil {
+		return err
+	}
+	sigRaw, err := os.ReadFile(modelPath + ".sig")
+	if err != nil {
+		return fmt.Errorf("read signature file %s.sig: %w", modelPath, err)
+	}
+	if err := verifier.VerifySignature(modelPath, strings.TrimSpace(string(sigRaw))); err != nil {
+		return err
+	}
+	return nil
 }
 
 // LoadModelWithS3Support loads a model from the given path, with SHA256 integrity check
@@ -267,42 +290,4 @@ func NewModelError(msg string) *ModelError {
 // Error implements the error interface
 func (e *ModelError) Error() string {
 	return e.msg
-}
-
-// verifySignature verifies a file's SHA256 hash against a signature using a PEM public key
-func verifySignature(filePath, sigPath, pubKeyPath string) error {
-	file, err := os.ReadFile(filePath)
-	if err != nil {
-		return err
-	}
-	sig, err := os.ReadFile(sigPath)
-	if err != nil {
-		return err
-	}
-	pubKeyBytes, err := os.ReadFile(pubKeyPath)
-	if err != nil {
-		return err
-	}
-	block, _ := pem.Decode(pubKeyBytes)
-	if block == nil {
-		return errors.New("invalid PEM public key")
-	}
-	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
-	if err != nil {
-		return err
-	}
-	pubKey, ok := pub.(*ecdsa.PublicKey)
-	if !ok {
-		return errors.New("not ECDSA public key")
-	}
-	hash := sha256.Sum256(file)
-	if len(sig) != 64 {
-		return errors.New("invalid signature length")
-	}
-	r := new(big.Int).SetBytes(sig[:32])
-	s := new(big.Int).SetBytes(sig[32:])
-	if !ecdsa.Verify(pubKey, hash[:], r, s) {
-		return errors.New("signature verification failed")
-	}
-	return nil
 }

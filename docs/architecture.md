@@ -20,7 +20,7 @@ internal/
   persistence/  BadgerDB persistent queue (currently always wired in app)
   processing/   config-defined pre/post pipeline steps
   middleware/   X-API-Key → (mgmt) JWT/RBAC → rate limit → request id
-  security/     RSA-PSS model verifier (currently not wired into ModelManager)
+  security/     RSA-PSS model verifier (wired in ModelManager when enabled)
   config/       viper: config.yaml + limited env overrides
 pkg/logging     zap/logrus structured logging
 pkg/metrics     Prometheus collectors
@@ -97,12 +97,11 @@ sequentially on the ONNX path (plan.md A5); real dynamic batching is B3.
 ## Model registry and verification
 
 `ModelManager` (`internal/model`): `id:version` keys, local path or
-`s3://bucket/key` download, SHA256 recorded at load. Signature verification
-is **not enforced in production**: the ECDSA helper in `model.go` only runs
-when `metadata["config"]` is set (tests only) and runs after registration; the
-RSA-PSS verifier in `internal/security` is standalone/untested by the load
-path. Plan.md A5.2 consolidates this and adds verify-before-register.
-Hugging Face pulls planned (B4).
+`s3://bucket/key` download, SHA256 recorded at load. When
+`signature_verification.enabled` is true, `LoadModel` verifies `<path>.sig`
+(base64 RSA-PSS SHA-256) with an RSA public key (≥3072 bits) **before**
+registering the model; failures leave the model absent. Dead ECDSA helper was
+removed (A5.2, 2026-12-31). Hugging Face pulls planned (B4).
 
 The default server wiring's `api.ModelManager` (`internal/app`) is currently
 a placeholder for list/info methods (see `docs/API.md` known gaps).

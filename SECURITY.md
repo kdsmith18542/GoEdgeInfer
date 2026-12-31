@@ -75,13 +75,14 @@ a demonstrated impact.
   per-key; per-key limits are not implemented.
 - Request IDs are added as `X-Request-ID`. Audit events are structured log
   lines, not a durable audit store.
-- Model files are untrusted native-code inputs. **Model signature verification
-  is not currently enforced in production:** the RSA-PSS verifier in
-  `internal/security` is not wired into `ModelManager`, and the ECDSA helper in
-  `internal/model` is dead code that depends on metadata set only by tests.
-  `LoadModel` also registers models before verification. Phase A5.2 fixes this;
-  until then, restrict registry write access and verify model digests/
-  signatures out of band. SHA256 is computed at load for the loaded bytes.
+- Model files are untrusted native-code inputs. SHA256 is computed at load.
+  When `signature_verification.enabled` is true, `ModelManager.LoadModel`
+  requires `<path>.sig` (base64 RSA-PSS SHA-256 signature) and an RSA public
+  key of **at least 3072 bits** at `signature_verification.public_key_pem`;
+  verification runs **before** registration and failed models are not
+  retrievable. The old dead ECDSA helper was removed (A5.2, 2026-12-31).
+  Model isolation/worker sandboxing (A5.6) is still future work; restrict
+  registry write access for untrusted uploads.
 - The ONNX Runtime dependency is currently pinned at 1.22.0, below the A5.6
   minimum of 1.27.0, and GGUF support is not implemented yet. See `plan.md`
   Phase A.5 / A5.6 for the hardening required before exposing untrusted model

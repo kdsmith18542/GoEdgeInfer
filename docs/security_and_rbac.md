@@ -58,8 +58,10 @@ implemented.
 
 ## Model integrity
 
-See `SECURITY.md`: SHA256 is computed at load, but model signature
-verification is not wired/enforced in production yet (plan.md A5.2/A5.6).
+See `SECURITY.md`: SHA256 is computed at load; when
+`signature_verification.enabled` is true, `<path>.sig` (base64 RSA-PSS) and an
+RSA public key ≥3072 bits are verified before registration; failed models are
+not registered. Model worker isolation (A5.6) remains future work.
 
 ## Live security config endpoint
 
