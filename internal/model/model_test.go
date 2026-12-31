@@ -13,14 +13,14 @@ func tempModelFile(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.Close()
+	_ = f.Close()
 	return f.Name()
 }
 
 func TestModelManager_Versioning(t *testing.T) {
 	mgr := NewModelManager()
 	path := tempModelFile(t)
-	defer os.Remove(path)
+	defer func() { _ = os.Remove(path) }()
 	m1, err := mgr.LoadModel("foo", "v1", path, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("LoadModel v1 failed: %v", err)
@@ -55,7 +55,7 @@ func TestModelManager_AddAndGet(t *testing.T) {
 func TestModelManager_LoadGetUnload(t *testing.T) {
 	mgr := NewModelManager()
 	path := tempModelFile(t)
-	defer os.Remove(path)
+	defer func() { _ = os.Remove(path) }()
 	m, err := mgr.LoadModel("id1", "v1", path, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("LoadModel failed: %v", err)
@@ -76,7 +76,7 @@ func TestModelManager_LoadGetUnload(t *testing.T) {
 func TestModelManager_DuplicateLoad(t *testing.T) {
 	mgr := NewModelManager()
 	path := tempModelFile(t)
-	defer os.Remove(path)
+	defer func() { _ = os.Remove(path) }()
 	_, err := mgr.LoadModel("id2", "v2", path, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("LoadModel failed: %v", err)
@@ -91,7 +91,7 @@ func TestModelManager_DuplicateLoad(t *testing.T) {
 func TestModelManager_SignatureVerificationError(t *testing.T) {
 	mgr := NewModelManager()
 	path := tempModelFile(t)
-	defer os.Remove(path)
+	defer func() { _ = os.Remove(path) }()
 	cfg := &config.Config{}
 	cfg.SignatureVerification.Enabled = true
 	cfg.SignatureVerification.PublicKeyPem = "/tmp/nonexistent.pub"
@@ -135,6 +135,6 @@ func (m *mockDownloader) Download(ctx context.Context, endpoint, bucket, accessK
 	if err != nil {
 		return err
 	}
-	f.Close()
+	_ = f.Close()
 	return nil
 }

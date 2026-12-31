@@ -102,7 +102,7 @@ func TestBaseEngine_LoadUnloadModelWithTracing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp file: %v", err)
 	}
-	defer os.Remove(tmpfile.Name())
+	defer func() { _ = os.Remove(tmpfile.Name()) }()
 	m := makeTestModel("m6", "v6")
 	m.Path = tmpfile.Name()
 	tracer := noop.NewTracerProvider().Tracer("")

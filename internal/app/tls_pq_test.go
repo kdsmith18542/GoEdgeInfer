@@ -43,7 +43,7 @@ func TestDefaultTLSConfigNegotiatesHybridPQ(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if got := conn.ConnectionState().CurveID; got != tls.X25519MLKEM768 {
 		t.Fatalf("negotiated curve %v, want X25519MLKEM768 (%v)", got, tls.X25519MLKEM768)
 	}

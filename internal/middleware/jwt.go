@@ -31,15 +31,16 @@ func JWTMiddleware(cfg JWTConfig) gin.HandlerFunc {
 		tokenString := strings.TrimPrefix(header, "Bearer ")
 
 		var keyFunc jwt.Keyfunc
-		if cfg.Algorithm == "HS256" {
+		switch cfg.Algorithm {
+		case "HS256":
 			keyFunc = func(token *jwt.Token) (interface{}, error) {
 				return []byte(cfg.Secret), nil
 			}
-		} else if cfg.Algorithm == "RS256" {
+		case "RS256":
 			keyFunc = func(token *jwt.Token) (interface{}, error) {
 				return jwt.ParseRSAPublicKeyFromPEM([]byte(cfg.PublicKey))
 			}
-		} else {
+		default:
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "Unsupported JWT algorithm"})
 			return
 		}

@@ -210,7 +210,7 @@ func writePublicKeyPEM(t *testing.T, pub *rsa.PublicKey) string {
 	if err != nil {
 		t.Fatalf("failed to create PEM file: %v", err)
 	}
-	defer pemFile.Close()
+	defer func() { _ = pemFile.Close() }()
 	if err := pem.Encode(pemFile, pemBlock); err != nil {
 		t.Fatalf("failed to encode PEM: %v", err)
 	}

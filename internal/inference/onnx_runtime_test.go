@@ -25,7 +25,7 @@ func TestONNXRuntimeEngine_Basic(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 	m := &model.Model{ID: "test", Path: getTestModelPath(t)}
 	_ = engine.LoadModel(m)
 	_, _ = engine.Predict(context.Background(), "test", "", []float32{0, 1, 2})
@@ -36,7 +36,7 @@ func TestONNXRuntimeEngine_LoadModel_Errors(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 	m := &model.Model{ID: "notfound", Path: "does_not_exist.onnx"}
 	err = engine.LoadModel(m)
 	if err == nil {
@@ -56,7 +56,7 @@ func TestONNXRuntimeEngine_Predict_Errors(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 	// Predict with missing model
 	_, err = engine.Predict(context.Background(), "missing", "", []float32{1, 2})
 	if err == nil {
@@ -77,7 +77,7 @@ func TestONNXRuntimeEngine_BatchPredict(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 	m := &model.Model{ID: "test", Path: getTestModelPath(t)}
 	_ = engine.LoadModel(m)
 	inputs := []interface{}{[]float32{0, 1, 2}, 123} // second input should fail
@@ -96,7 +96,7 @@ func TestONNXRuntimeEngine_GetModelInfo_ListModels(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 	m := &model.Model{ID: "test", Path: absPath}
 	err = engine.LoadModel(m)
 	if err != nil {
@@ -121,7 +121,7 @@ func TestONNXRuntimeEngine_UnloadModelWithTracing(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 	tracer := noop.NewTracerProvider().Tracer("")
 	m := &model.Model{ID: "test", Path: getTestModelPath(t)}
 	err = engine.LoadModelWithTracing(m, tracer)
@@ -186,7 +186,7 @@ func TestONNXRuntimeEngine_RejectsBadKeys(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 	m := &model.Model{ID: "bad:id", Path: getTestModelPath(t)}
 	if err := engine.LoadModel(m); err == nil {
 		t.Error("expected error for model ID containing ':'")
@@ -260,7 +260,7 @@ func TestONNXRuntimeEngine_ConcurrentPredict(t *testing.T) {
 	if err != nil {
 		t.Skip("ONNX runtime not available")
 	}
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 
 	m := &model.Model{ID: "test", Path: getTestModelPath(t)}
 	if err := engine.LoadModel(m); err != nil {

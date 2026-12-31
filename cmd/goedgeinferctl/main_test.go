@@ -59,7 +59,7 @@ func TestBatchInfer_JSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.Remove(f.Name())
+	defer func() { _ = os.Remove(f.Name()) }()
 	inputs := []map[string]interface{}{{"a": 1}, {"b": 2}}
 	for _, in := range inputs {
 		b, _ := json.Marshal(in)
@@ -67,7 +67,7 @@ func TestBatchInfer_JSON(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f.Close()
+	_ = f.Close()
 	oldDoRequest := doRequest
 	doRequest = func(method, path string, body interface{}) ([]byte, error) {
 		return []byte(`{"result":42}`), nil

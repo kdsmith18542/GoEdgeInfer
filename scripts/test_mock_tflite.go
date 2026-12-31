@@ -15,7 +15,7 @@ import (
 func main() {
 	// Create a new TFLite engine
 	engine := inference.NewTFLiteEngine()
-	defer engine.Close()
+	defer func() { _ = engine.Close() }()
 
 	// Create a test model
 	testModel := &model.Model{

@@ -23,9 +23,9 @@ func TestNewServerWithConfig_BadPipeline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
-	os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
-	defer os.Unsetenv("GOEDGEINFER_QUEUE_PATH")
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	_ = os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_QUEUE_PATH") }()
 
 	_, err = NewServerWithConfig(badCfg)
 	if err == nil {
@@ -38,9 +38,9 @@ func TestNewServer_Ok(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
-	os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
-	defer os.Unsetenv("GOEDGEINFER_QUEUE_PATH")
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	_ = os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_QUEUE_PATH") }()
 
 	cfg := &config.Config{
 		Pipeline:       []map[string]interface{}{},
@@ -76,11 +76,11 @@ func TestNewServerWithConfig_TLSConfigError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
-	os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
-	defer os.Unsetenv("GOEDGEINFER_QUEUE_PATH")
-	os.Setenv("GOEDGEINFER_GRPC_ADDR", randomPort())
-	defer os.Unsetenv("GOEDGEINFER_GRPC_ADDR")
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	_ = os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_QUEUE_PATH") }()
+	_ = os.Setenv("GOEDGEINFER_GRPC_ADDR", randomPort())
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_GRPC_ADDR") }()
 
 	_, err = NewServerWithConfig(cfg)
 	if err == nil {
@@ -95,15 +95,15 @@ func TestNewServerWithConfig_GRPCError(t *testing.T) {
 		WorkerPoolSize: 1,
 		ModelPath:      "testdata/test_model.onnx",
 	}
-	os.Setenv("GOEDGEINFER_GRPC_ADDR", "invalid:port")
-	defer os.Unsetenv("GOEDGEINFER_GRPC_ADDR")
+	_ = os.Setenv("GOEDGEINFER_GRPC_ADDR", "invalid:port")
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_GRPC_ADDR") }()
 	tmpDir, err := os.MkdirTemp("", "badger-test")
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
-	os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
-	defer os.Unsetenv("GOEDGEINFER_QUEUE_PATH")
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	_ = os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_QUEUE_PATH") }()
 
 	_, _ = NewServerWithConfig(cfg)
 }
@@ -119,11 +119,11 @@ func TestServer_ReloadAndShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create temp dir: %v", err)
 	}
-	defer os.RemoveAll(tmpDir)
-	os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
-	defer os.Unsetenv("GOEDGEINFER_QUEUE_PATH")
-	os.Setenv("GOEDGEINFER_GRPC_ADDR", randomPort())
-	defer os.Unsetenv("GOEDGEINFER_GRPC_ADDR")
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	_ = os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_QUEUE_PATH") }()
+	_ = os.Setenv("GOEDGEINFER_GRPC_ADDR", randomPort())
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_GRPC_ADDR") }()
 
 	srv, err := NewServerWithConfig(cfg)
 	if err != nil {

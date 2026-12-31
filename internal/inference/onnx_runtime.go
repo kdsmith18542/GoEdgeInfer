@@ -436,7 +436,7 @@ func (e *ONNXRuntimeEngine) LoadModel(m *model.Model) error {
 
 // LoadModelWithTracing loads an ONNX model and records tracing/metrics
 func (e *ONNXRuntimeEngine) LoadModelWithTracing(m *model.Model, tracer trace.Tracer) error {
-	_, err := e.BaseEngine.modelManager.LoadModel(m.ID, m.Version, m.Path, m.InputShape, m.OutputShape, m.Metadata, tracer)
+	_, err := e.modelManager.LoadModel(m.ID, m.Version, m.Path, m.InputShape, m.OutputShape, m.Metadata, tracer)
 	if err != nil {
 		return err
 	}
@@ -445,7 +445,7 @@ func (e *ONNXRuntimeEngine) LoadModelWithTracing(m *model.Model, tracer trace.Tr
 
 // UnloadModelWithTracing unloads an ONNX model and records tracing/metrics
 func (e *ONNXRuntimeEngine) UnloadModelWithTracing(modelID, version string, tracer trace.Tracer) error {
-	err := e.BaseEngine.modelManager.UnloadModel(modelID, version, tracer)
+	err := e.modelManager.UnloadModel(modelID, version, tracer)
 	if err != nil {
 		return err
 	}

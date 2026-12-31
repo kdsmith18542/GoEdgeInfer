@@ -11,12 +11,12 @@ type testItem struct {
 }
 
 func TestPersistentQueue_EnqueueDequeue(t *testing.T) {
-	os.RemoveAll("./testdata/queue_test")
+	_ = os.RemoveAll("./testdata/queue_test")
 	queue, err := NewPersistentQueue("./testdata/queue_test")
 	if err != nil {
 		t.Fatalf("failed to create queue: %v", err)
 	}
-	defer queue.Close()
+	defer func() { _ = queue.Close() }()
 
 	item := testItem{ID: "1", Data: "foo"}
 	if err := queue.Enqueue(item); err != nil {

@@ -25,12 +25,12 @@ func DownloadModelFromS3(ctx context.Context, endpoint, bucket, accessKey, secre
 	if err != nil {
 		return err
 	}
-	defer obj.Close()
+	defer func() { _ = obj.Close() }()
 	f, err := os.Create(destPath)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	_, err = io.Copy(f, obj)
 	return err
 }
@@ -69,7 +69,7 @@ func CleanupLocalModelCache(cacheDir string, keepPaths map[string]struct{}) erro
 		}
 		fullPath := filepath.Join(cacheDir, entry.Name())
 		if _, keep := keepPaths[fullPath]; !keep {
-			os.Remove(fullPath)
+			_ = os.Remove(fullPath)
 		}
 	}
 	return nil
@@ -102,7 +102,7 @@ func UploadModelToS3(ctx context.Context, cfg *config.Config, localPath, objectK
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	stat, err := f.Stat()
 	if err != nil {
 		return err
