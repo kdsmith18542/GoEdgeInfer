@@ -46,7 +46,9 @@ no metering, no cloud dependency, no telemetry.
    tools are sent, and validated/buffered OpenAI `chat.completion.chunk` SSE
    for tool-mode responses. Enforces OpenAI `tool_choice` (`auto`, `required`,
    `none`, named function) with repair across all strategies. OpenAI Python
-   SDK smoke validated models list, tool call, and streaming.
+   SDK smoke validated models list, tool call, and streaming. Stateless MCP
+   JSON-RPC endpoint (`POST /mcp`; initialize/ping/tools/list/tools/call) over
+   registered tools with schema validation and approval protection.
 
 22-case eval results (2 CPU threads, Qwen3.5-0.8B Q4_K_M / SmolLM2-135M,
 thermal guard 78 °C, peak 73 °C):

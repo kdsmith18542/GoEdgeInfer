@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -14,6 +15,14 @@ import (
 // the final assistant message without another model pass — deterministic
 // value-copy for facts/records.
 type ToolHandler func(ctx context.Context, args map[string]any) (any, error)
+
+// ToolSpec describes a registered tool for MCP tools/list and argument
+// validation. Parameters is a JSON Schema object.
+type ToolSpec struct {
+	Name        string
+	Description string
+	Parameters  map[string]any
+}
 
 // DirectResponse is a handler result that bypasses model rewriting and becomes
 // the final assistant content verbatim. Only honored for single-call rounds.
@@ -83,7 +92,8 @@ func directChatResponse(prev *ChatResponse, content string) *ChatResponse {
 }
 
 // RegisterTool registers a tool handler allowed to run in the server-side
-// tool loop. Names are case-sensitive and must match the tool name.
+// tool loop. Names are case-sensitive and must match the tool name. Existing
+// tool specs registered via RegisterToolSpec are preserved.
 func (g *Gateway) RegisterTool(name string, handler ToolHandler) error {
 	name = strings.TrimSpace(name)
 	if name == "" || handler == nil {
@@ -91,11 +101,58 @@ func (g *Gateway) RegisterTool(name string, handler ToolHandler) error {
 	}
 	g.handlersMu.Lock()
 	defer g.handlersMu.Unlock()
+	g.ensureMapsLocked()
+	g.handlers[name] = handler
+	if _, exists := g.toolSpecs[name]; !exists {
+		g.toolSpecs[name] = ToolSpec{
+			Name:        name,
+			Description: "",
+			Parameters:  map[string]any{"type": "object", "additionalProperties": true},
+		}
+	}
+	return nil
+}
+
+// RegisterToolSpec registers a handler plus its MCP/JSON-Schema metadata.
+func (g *Gateway) RegisterToolSpec(name, description string, parameters map[string]any, handler ToolHandler) error {
+	name = strings.TrimSpace(name)
+	if name == "" || handler == nil {
+		return fmt.Errorf("tool name and handler are required")
+	}
+	schemaParams := map[string]any{"type": "object"}
+	if parameters != nil {
+		schemaParams = cloneMap(parameters)
+	}
+	if _, ok := schemaParams["type"]; !ok {
+		schemaParams["type"] = "object"
+	}
+	g.handlersMu.Lock()
+	defer g.handlersMu.Unlock()
+	g.ensureMapsLocked()
+	g.handlers[name] = handler
+	g.toolSpecs[name] = ToolSpec{Name: name, Description: description, Parameters: schemaParams}
+	return nil
+}
+
+func (g *Gateway) ensureMapsLocked() {
 	if g.handlers == nil {
 		g.handlers = make(map[string]ToolHandler)
 	}
-	g.handlers[name] = handler
-	return nil
+	if g.toolSpecs == nil {
+		g.toolSpecs = make(map[string]ToolSpec)
+	}
+}
+
+func cloneMap(in map[string]any) map[string]any {
+	b, err := json.Marshal(in)
+	if err != nil {
+		return map[string]any{"type": "object"}
+	}
+	var out map[string]any
+	if err := json.Unmarshal(b, &out); err != nil || out == nil {
+		return map[string]any{"type": "object"}
+	}
+	return out
 }
 
 // RegisterBuiltinTools registers safe built-in handlers by name.
@@ -103,34 +160,45 @@ func (g *Gateway) RegisterTool(name string, handler ToolHandler) error {
 func (g *Gateway) RegisterBuiltinTools(names ...string) error {
 	for _, raw := range names {
 		name := strings.TrimSpace(raw)
-		h, ok := builtinHandler(name)
+		h, desc, params, ok := builtinTool(name)
 		if !ok {
 			return fmt.Errorf("unknown builtin tool %q", name)
 		}
-		if err := g.RegisterTool(name, h); err != nil {
+		if err := g.RegisterToolSpec(name, desc, params, h); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func builtinHandler(name string) (ToolHandler, bool) {
+func builtinTool(name string) (ToolHandler, string, map[string]any, bool) {
 	switch name {
 	case "echo":
 		return func(_ context.Context, args map[string]any) (any, error) {
-			return map[string]any{"text": args["text"]}, nil
-		}, true
+				return map[string]any{"text": args["text"]}, nil
+			}, "Echo text back.", map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"text": map[string]any{"type": "string"},
+				},
+				"required":             []any{"text"},
+				"additionalProperties": false,
+			}, true
 	case "get_time":
 		return func(_ context.Context, _ map[string]any) (any, error) {
-			now := time.Now().UTC()
-			return map[string]any{
-				"utc":   now.Format(time.RFC3339),
-				"unix":  now.Unix(),
-				"human": now.Format("2006-01-02 15:04:05 UTC"),
-			}, nil
-		}, true
+				now := time.Now().UTC()
+				return map[string]any{
+					"utc":   now.Format(time.RFC3339),
+					"unix":  now.Unix(),
+					"human": now.Format("2006-01-02 15:04:05 UTC"),
+				}, nil
+			}, "Get current UTC time.", map[string]any{
+				"type":                 "object",
+				"properties":           map[string]any{},
+				"additionalProperties": false,
+			}, true
 	default:
-		return nil, false
+		return nil, "", nil, false
 	}
 }
 
