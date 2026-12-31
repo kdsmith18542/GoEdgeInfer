@@ -76,3 +76,26 @@ func TestStructuredResponseFormat(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadFollowupCases(t *testing.T) {
+	cases, err := loadCases("../../scripts/schema_eval_cases_followup.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 5 {
+		t.Fatalf("expected 5 followup cases, got %d", len(cases))
+	}
+}
+
+func TestScoreChoiceFinalContains(t *testing.T) {
+	choice := responseChoice{}
+	choice.Message.Content = "The balance is 12.50 USD."
+	passed, _, _, parseErr, valErr := scoreChoice(modeInfo{}, nil, nil, expectation{FinalContains: []string{"12.50", "usd"}}, choice)
+	if !passed || parseErr != "" || valErr != "" {
+		t.Fatalf("expected pass, got passed=%v parse=%q val=%q", passed, parseErr, valErr)
+	}
+	passed, _, _, _, valErr = scoreChoice(modeInfo{}, nil, nil, expectation{FinalContains: []string{"99.99"}}, choice)
+	if passed || valErr == "" {
+		t.Fatalf("expected final_contains failure, got passed=%v valErr=%q", passed, valErr)
+	}
+}

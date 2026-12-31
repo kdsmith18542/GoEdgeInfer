@@ -466,3 +466,98 @@ func TestRegisterBuiltinUnknown(t *testing.T) {
 		t.Fatal("expected register validation error")
 	}
 }
+
+const lookupTools = `[{"type":"function","function":{"name":"lookup","description":"Look up value","parameters":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}}}]`
+
+func TestDirectResponseBypassesModelRewrite(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	handlerCalls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("", map[string]any{
+			"id":       "call_lookup",
+			"type":     "function",
+			"function": map[string]any{"name": "lookup", "arguments": `{"id":"42"}`},
+		}))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	if err := gw.RegisterTool("lookup", func(_ context.Context, args map[string]any) (any, error) {
+		handlerCalls++
+		if args["id"] != "42" {
+			t.Fatalf("unexpected args: %v", args)
+		}
+		return DirectResponse{Content: "Verbatim value 42"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gw.ExecuteTools = true
+	gw.MaxToolRounds = 2
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Look up 42"}],"tools":` + lookupTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if calls != 1 {
+		t.Fatalf("DirectResponse should skip second model call, upstream calls=%d", calls)
+	}
+	if handlerCalls != 1 {
+		t.Fatalf("handler calls=%d", handlerCalls)
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Tool-Rounds") != "1" {
+		t.Fatalf("expected 1 tool round, got %q", rr.Header().Get("X-GoEdgeInfer-Tool-Rounds"))
+	}
+	var resp ChatResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if resp.Choices[0].Message.Content != "Verbatim value 42" || len(resp.Choices[0].Message.ToolCalls) != 0 {
+		t.Fatalf("unexpected direct response: %s", rr.Body.String())
+	}
+}
+
+func TestApprovalRequiredSkipsExecution(t *testing.T) {
+	var mu sync.Mutex
+	upstreamCalls := 0
+	handlerCalls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		upstreamCalls++
+		mu.Unlock()
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("", map[string]any{
+			"id":       "call_echo",
+			"type":     "function",
+			"function": map[string]any{"name": "echo", "arguments": `{"text":"approve me"}`},
+		}))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	if err := gw.RegisterTool("echo", func(_ context.Context, _ map[string]any) (any, error) {
+		handlerCalls++
+		return map[string]any{"text": "should not run"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gw.RequireApproval("echo")
+	gw.ExecuteTools = true
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Echo approve me"}],"tools":` + echoTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if upstreamCalls != 1 || handlerCalls != 0 {
+		t.Fatalf("approval tool executed or looped: upstream=%d handler=%d", upstreamCalls, handlerCalls)
+	}
+	if got := rr.Header().Get("X-GoEdgeInfer-Approval-Required"); got != "echo" {
+		t.Fatalf("approval header=%q", got)
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Tool-Rounds") != "" {
+		t.Fatalf("approval call should not count as executed round")
+	}
+	var resp ChatResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if len(resp.Choices[0].Message.ToolCalls) != 1 {
+		t.Fatalf("tool call should be returned to client: %s", rr.Body.String())
+	}
+}

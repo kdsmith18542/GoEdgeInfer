@@ -9,7 +9,78 @@ import (
 
 // ToolHandler executes one allowlisted tool call. Arguments have already been
 // validated against the request's JSON Schema by the gateway.
+//
+// Returning DirectResponse (for a single tool call) copies Content verbatim to
+// the final assistant message without another model pass — deterministic
+// value-copy for facts/records.
 type ToolHandler func(ctx context.Context, args map[string]any) (any, error)
+
+// DirectResponse is a handler result that bypasses model rewriting and becomes
+// the final assistant content verbatim. Only honored for single-call rounds.
+type DirectResponse struct {
+	Content string
+}
+
+// RequireApproval marks tool names as requiring human approval. If the model
+// calls one of these tools, the gateway does not execute it and returns the
+// tool call to the caller with X-GoEdgeInfer-Approval-Required set.
+func (g *Gateway) RequireApproval(names ...string) {
+	g.handlersMu.Lock()
+	defer g.handlersMu.Unlock()
+	if g.approvals == nil {
+		g.approvals = make(map[string]bool)
+	}
+	for _, name := range names {
+		if name = strings.TrimSpace(name); name != "" {
+			g.approvals[name] = true
+		}
+	}
+}
+
+func (g *Gateway) requiredApprovals(calls []ToolCall) []string {
+	g.handlersMu.RLock()
+	defer g.handlersMu.RUnlock()
+	if len(g.approvals) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, tc := range calls {
+		if g.approvals[tc.Function.Name] && !seen[tc.Function.Name] {
+			seen[tc.Function.Name] = true
+			out = append(out, tc.Function.Name)
+		}
+	}
+	return out
+}
+
+func asDirectResponse(v any) (DirectResponse, bool) {
+	switch x := v.(type) {
+	case DirectResponse:
+		return x, true
+	case *DirectResponse:
+		if x != nil {
+			return *x, true
+		}
+	}
+	return DirectResponse{}, false
+}
+
+func directChatResponse(prev *ChatResponse, content string) *ChatResponse {
+	id := "chatcmpl-gateway"
+	model := ""
+	if prev != nil {
+		id = prev.ID
+		model = prev.Model
+	}
+	return &ChatResponse{
+		ID:      id,
+		Object:  "chat.completion",
+		Created: time.Now().Unix(),
+		Model:   model,
+		Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", Content: content}, FinishReason: "stop"}},
+	}
+}
 
 // RegisterTool registers a tool handler allowed to run in the server-side
 // tool loop. Names are case-sensitive and must match the tool name.

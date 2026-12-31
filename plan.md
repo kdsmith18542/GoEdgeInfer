@@ -61,10 +61,17 @@ orchestration, training foundation models.
   non-streaming proxy; native tools for native models, constrained JSON for
   non-native; validation + repair; optional allowlisted server-side tool loop
   (`ExecuteTools`, `RegisterTool`, built-ins `echo`/`get_time`,
-  `MaxToolRounds`); unregistered calls returned to client; no arbitrary shell.
-  Real smoke with Qwen3.5-0.8B: echo/get_time loops completed in 1 round.
+  `MaxToolRounds`); unregistered calls returned to client; `DirectResponse`
+  verbatim value-copy; `RequireApproval` escalation header; docs in
+  `docs/gateway.md`; no arbitrary shell. Real smoke with Qwen3.5-0.8B:
+  echo/get_time loops completed in 1 round.
 - `scripts/schema_eval_cases.jsonl` (22 cases), `scripts/gen_catalog_eval.py`
-  + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases)
+  + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases),
+  `scripts/schema_eval_cases_followup.jsonl` (5 multi-turn tool-result cases)
+- Gateway policy: `DirectResponse` verbatim value-copy, `RequireApproval` /
+  `--approval-tools` escalation header, custom handler docs in `docs/gateway.md`
+- Follow-up eval raw native Qwen3.5-0.8B: 4/5; docs fact "60 second TTL" was
+  dropped in favor of generic knowledge -> motivates value-copy/grounding.
 - Tests pass for `internal/schema`, `internal/gateway`, `cmd/schemaeval`,
   `cmd/edgegateway`.
 

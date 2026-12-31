@@ -23,6 +23,7 @@ func main() {
 	repair := flag.Int("repair-attempts", 1, "retry attempts after invalid/missing tool call")
 	executeTools := flag.Bool("execute-tools", false, "enable allowlisted server-side tool execution loop")
 	builtinTools := flag.String("builtin-tools", "echo,get_time", "comma-separated built-in tools to allow when --execute-tools is set")
+	approvalTools := flag.String("approval-tools", "", "comma-separated tool names requiring human approval (not auto-executed)")
 	maxToolRounds := flag.Int("max-tool-rounds", 3, "maximum server-side tool execution rounds")
 	flag.Parse()
 
@@ -43,12 +44,21 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+	if *approvalTools != "" {
+		var names []string
+		for _, n := range strings.Split(*approvalTools, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				names = append(names, n)
+			}
+		}
+		gw.RequireApproval(names...)
+	}
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           gw.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	fmt.Printf("edgegateway listening on %s -> %s (strategy=%s, repair=%d, execute-tools=%v, builtins=%s, max-rounds=%d)\n",
-		*listen, *upstream, *strategy, *repair, *executeTools, *builtinTools, *maxToolRounds)
+	fmt.Printf("edgegateway listening on %s -> %s (strategy=%s, repair=%d, execute-tools=%v, builtins=%s, approval-tools=%s, max-rounds=%d)\n",
+		*listen, *upstream, *strategy, *repair, *executeTools, *builtinTools, *approvalTools, *maxToolRounds)
 	log.Fatal(srv.ListenAndServe())
 }
