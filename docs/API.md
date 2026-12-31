@@ -40,7 +40,7 @@ All paths are under `/api/v1` and require the API key.
 | Method | Path | Body | Notes |
 |---|---|---|---|
 | GET | `/models` | — | `{"models":[...]}` from the engine's loaded model registry |
-| POST | `/models` | `{"model_id":"id","model_path":"/path","version":"optional"}` | loads via the engine; `model_path` may be `s3://bucket/key` (download support is in `ModelManager`, but the default ONNX load path calls `LoadModelWithTracing` directly). SHA256 recorded; when `signature_verification.enabled`, requires `<path>.sig` (base64 RSA-PSS) and RSA key ≥3072 bits, verified before registration. Returns `200 {"model_id","version","status":"model_loaded"}`, `409` if already loaded, `500` on load/verification error |
+| POST | `/models` | `{"model_id":"id","model_path":"/path","version":"optional"}` | loads via the engine; `model_path` may be `s3://bucket/key` (download support is in `ModelManager`, but the default ONNX load path calls `LoadModelWithTracing` directly). SHA256 recorded; when `signature_verification.enabled`, if the model directory contains signed `manifest.json` (+ `manifest.json.sig`) that manifest signature and the model file's SHA-256 are verified; otherwise `<path>.sig` (base64 RSA-PSS) is required unless `signature_verification.require_manifest` is true. RSA key ≥3072 bits, verified before registration. Returns `200 {"model_id","version","status":"model_loaded"}`, `409` if already loaded, `500` on load/verification error |
 | GET | `/models/:model_id` | — | model info; `404` if not found |
 | DELETE | `/models/:model_id` | — | unload; `200 {"status":"success","message":"model <id> unloaded successfully"}`, `404` if not found |
 | GET | `/models/:model_id/versions/:version` | — | version-specific model info |

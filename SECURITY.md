@@ -76,11 +76,23 @@ a demonstrated impact.
 - Request IDs are added as `X-Request-ID`. Audit events are structured log
   lines, not a durable audit store.
 - Model files are untrusted native-code inputs. SHA256 is computed at load.
-  When `signature_verification.enabled` is true, `ModelManager.LoadModel`
-  requires `<path>.sig` (base64 RSA-PSS SHA-256 signature) and an RSA public
-  key of **at least 3072 bits** at `signature_verification.public_key_pem`;
-  verification runs **before** registration and failed models are not
-  retrievable. The old dead ECDSA helper was removed (A5.2, 2026-12-31).
+  When `signature_verification.enabled` is true, an RSA public key of **at
+  least 3072 bits** at `signature_verification.public_key_pem` is required and
+  verification runs **before** registration (failed models are not
+  retrievable):
+  - If the model directory contains `manifest.json` and `manifest.json.sig`
+    (base64 RSA-PSS SHA-256 over the raw manifest bytes), the manifest
+    signature and the model file's SHA-256 against its manifest entry are
+    verified. Manifests support `version: 1`, canonical relative slash paths
+    with hex SHA-256 entries; absolute/traversal/duplicate paths, unknown
+    fields, and unlisted files are rejected. `require_manifest: true` requires
+    a manifest and disables legacy fallback.
+  - Otherwise `<path>.sig` (base64 RSA-PSS SHA-256 signature over the model
+    file) is verified. The old dead ECDSA helper was removed (A5.2,
+    2026-12-31).
+  - Example signing: write `manifest.json`, then
+    `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:auto -sign key.pem -out manifest.sig manifest.json && base64 -w0 manifest.sig > manifest.json.sig`
+    (never commit private keys).
   Model isolation/worker sandboxing (A5.6) is still future work; restrict
   registry write access for untrusted uploads.
 - Go is pinned at 1.27.5 (post-quantum hybrid TLS X25519MLKEM768 negotiated by
@@ -88,5 +100,5 @@ a demonstrated impact.
   floor) in CI, scripts, and Dockerfile. CI runs pinned `govulncheck v1.11.0`;
   gRPC enforces `x-api-key` metadata auth on unary/stream RPCs when `api_key`
   is configured and does not register server reflection (tested). Remaining
-  A5.6 items (model worker isolation, signed manifests, governance) still
-  apply before exposing untrusted model uploads; GGUF support is future.
+  A5.6 items (model worker isolation, governance) still apply before
+  exposing untrusted model uploads; GGUF support is future.

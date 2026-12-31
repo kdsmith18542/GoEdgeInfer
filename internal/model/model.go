@@ -179,6 +179,19 @@ func verifyModelSignature(modelPath string, cfg *config.Config) error {
 	if err != nil {
 		return err
 	}
+	manifestDir := filepath.Dir(modelPath)
+	manifestPath := filepath.Join(manifestDir, security.ManifestFilename)
+	if _, statErr := os.Stat(manifestPath); statErr == nil {
+		if _, err := verifier.VerifyModelManifest(manifestDir, modelPath); err != nil {
+			return fmt.Errorf("model manifest verification failed: %w", err)
+		}
+		return nil
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return fmt.Errorf("stat model manifest: %w", statErr)
+	}
+	if cfg.SignatureVerification.RequireManifest {
+		return fmt.Errorf("signed model manifest %s is required but not found", security.ManifestFilename)
+	}
 	sigRaw, err := os.ReadFile(modelPath + ".sig")
 	if err != nil {
 		return fmt.Errorf("read signature file %s.sig: %w", modelPath, err)

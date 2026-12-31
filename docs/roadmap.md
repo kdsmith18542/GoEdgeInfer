@@ -61,6 +61,11 @@
     list); versioned model unload honors `:version`; CLI `reload` targets the
     wired `POST /reload`; API/management/security/architecture/CLI docs synced
     with role checks, cache-dir rules, and audit coverage.
+  - Signed model-directory manifests: `manifest.json` (version 1, relative
+    paths + SHA-256) + `manifest.json.sig` (RSA-PSS SHA-256) verified before
+    registration; rejects tampering/unlisted files/traversal/duplicates/
+    unknown fields; `require_manifest` option disables legacy `<path>.sig`
+    fallback.
 
 ## Now — prove the schema/constraint layer
 
@@ -88,8 +93,8 @@
   small-model structured-output path.
 - Fix remaining pre-pivot hygiene if paths kept: Docker image build
   verification on a host with Docker daemon; A5.6 model worker isolation /
-  signed manifests / governance (gRPC API-key auth + reflection-disabled tests,
-  and pinned govulncheck in CI, are done).
+  governance (gRPC API-key auth + reflection-disabled tests, pinned govulncheck
+  in CI, and signed model-directory manifests are done).
 
 ## Later — only if evidence shows a gap
 

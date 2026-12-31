@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // ModelVerifier provides model integrity verification using SHA256 checksums
@@ -121,19 +122,32 @@ func (v *ModelVerifier) VerifySignature(filePath string, signatureBase64 string)
 	}
 	digest := h.Sum(nil)
 
-	sig, err := base64.StdEncoding.DecodeString(signatureBase64)
+	return v.verifyDigest(digest, signatureBase64)
+}
+
+// VerifyBytes verifies a base64-encoded RSA-PSS SHA-256 signature over data.
+func (v *ModelVerifier) VerifyBytes(data []byte, signatureBase64 string) error {
+	if !v.enabled {
+		return nil
+	}
+	if v.publicKey == nil {
+		return errors.New("no public key loaded for signature verification")
+	}
+	digest := sha256.Sum256(data)
+	return v.verifyDigest(digest[:], signatureBase64)
+}
+
+func (v *ModelVerifier) verifyDigest(digest []byte, signatureBase64 string) error {
+	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(signatureBase64))
 	if err != nil {
 		return fmt.Errorf("failed to decode base64 signature: %w", err)
 	}
-
 	opts := &rsa.PSSOptions{
 		SaltLength: rsa.PSSSaltLengthAuto,
 		Hash:       crypto.SHA256,
 	}
-
 	if err := rsa.VerifyPSS(v.publicKey, crypto.SHA256, digest, sig, opts); err != nil {
 		return fmt.Errorf("signature verification failed: %w", err)
 	}
-
 	return nil
 }

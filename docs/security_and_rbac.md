@@ -63,9 +63,12 @@ implemented.
 ## Model integrity
 
 See `SECURITY.md`: SHA256 is computed at load; when
-`signature_verification.enabled` is true, `<path>.sig` (base64 RSA-PSS) and an
-RSA public key ≥3072 bits are verified before registration; failed models are
-not registered. Model worker isolation (A5.6) remains future work.
+`signature_verification.enabled` is true, an RSA public key ≥3072 bits is
+required and either a signed model-directory `manifest.json` (+ `.sig`,
+verifying signature and model file hash against its manifest entry) is used
+when present, or legacy `<path>.sig`; `require_manifest: true` requires a
+manifest. Verification runs before registration; failed models are not
+registered. Model worker isolation (A5.6) remains future work.
 
 ## Live security config endpoint
 
