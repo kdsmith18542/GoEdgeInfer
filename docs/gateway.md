@@ -99,9 +99,11 @@ go run ./cmd/edgegateway \
   `X-GoEdgeInfer-Approval-Required` for human confirmation.
 - `--max-tools N` / `Gateway.MaxTools`: for large catalogs, deterministically
   rank tools lexically (name/description/argument/enum match to last user
-  message) and send at most N tools upstream. Response header
-  `X-GoEdgeInfer-Tools-Selected: N/M` reports filtering. 104-tool Qwen smoke
-  with `--max-tools 8` passed all 5 catalog cases.
+  message, camelCase-aware tokens, word-boundary full-name matching so short
+  names like `ls` do not boost on substrings of ordinary words) and send at
+  most N tools upstream. Response header `X-GoEdgeInfer-Tools-Selected: N/M`
+  reports filtering. 104-tool Qwen smoke with `--max-tools 8` passed all 5
+  catalog cases after the retrieval hardening.
 
 ### Grounding verification (opt-in)
 

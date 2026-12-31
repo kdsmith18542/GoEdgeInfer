@@ -76,6 +76,9 @@
     422 fail-closed, named tool preserved under `--max-tools`, cleared after
     server-side tool execution; real Qwen smoke fixed the previously missed
     `update_order_items` call with `tool_choice: "required"`.
+  - Tool retrieval hardening: camelCase-aware tokens, `[]string` enum tokens,
+    word-boundary full-name matching (short names no longer match substrings);
+    adversarial unit tests; 104-tool catalog smoke re-run 5/5 (61 °C).
 
 ## Now — prove the schema/constraint layer
 
