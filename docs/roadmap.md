@@ -97,6 +97,13 @@
   - Cleanup: removed stale `.github/chatmodes/` prompt files; default
     `configs/config.yaml` uses `pipeline: []` (shared pre/post list previously
     errored on ordinary models); docs/pipeline updated.
+  - A5.6 model worker isolation: opt-in
+    `execution_provider.isolation: subprocess` spawns same binary with
+    `--model-worker`, multiplexed gob RPC over pipe fds 3/4, concurrent
+    predict + context cancellation, Linux PR_SET_NO_NEW_PRIVS, Pdeathsig and
+    process-group kill, crash containment/respawn; tests + real ONNX subprocess
+    smoke. Limitation: same OS user/filesystem; kernel sandbox
+    (namespaces/seccomp/Landlock) remains future.
 
 ## Now — prove the schema/constraint layer
 
@@ -124,9 +131,11 @@
 - Reproducible benchmark report + model/license notes; optional ONNX/TFLite
   small-model structured-output path.
 - Fix remaining pre-pivot hygiene if paths kept: Docker image build
-  verification on a host with Docker daemon; A5.6 model worker isolation
+  verification on a host with Docker daemon; stronger kernel-level sandboxing
+  (namespaces/seccomp/Landlock) beyond opt-in process-isolated model worker
   (gRPC API-key auth + reflection-disabled tests, pinned govulncheck in CI,
-  signed model-directory manifests, and governance docs are done).
+  signed model-directory manifests, governance docs, and process-isolated
+  model worker are done).
 
 ## Later — only if evidence shows a gap
 

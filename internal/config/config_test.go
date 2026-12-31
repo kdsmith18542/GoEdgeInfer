@@ -15,6 +15,9 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.WorkerPoolSize != 4 {
 		t.Errorf("expected default worker pool size 4, got %d", cfg.WorkerPoolSize)
 	}
+	if cfg.ExecutionProvider.Isolation != "inprocess" {
+		t.Errorf("expected default execution_provider.isolation inprocess, got %q", cfg.ExecutionProvider.Isolation)
+	}
 }
 
 func TestLoad_EnvOverride(t *testing.T) {

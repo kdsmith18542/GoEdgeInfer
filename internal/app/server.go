@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -202,8 +203,17 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	}
 	defer func() { _ = logger.Sync() }()
 
-	logging.Info("Initializing ONNX Runtime inference engine...")
-	engine, err := inference.NewONNXRuntimeEngine()
+	var engine inference.Engine
+	switch strings.ToLower(strings.TrimSpace(cfg.ExecutionProvider.Isolation)) {
+	case "", "inprocess":
+		logging.Info("Initializing ONNX Runtime inference engine...")
+		engine, err = inference.NewONNXRuntimeEngine()
+	case "subprocess":
+		logging.Info("Initializing isolated ONNX Runtime model worker...")
+		engine, err = inference.NewSubprocessEngine()
+	default:
+		return nil, fmt.Errorf("unsupported execution_provider.isolation %q (want inprocess or subprocess)", cfg.ExecutionProvider.Isolation)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize ONNX Runtime: %w", err)
 	}
@@ -300,10 +310,16 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	signal.Notify(shutdownCh, os.Interrupt, syscall.SIGTERM)
 
 	return &Server{
-		HTTPServer:   srv,
-		GRPCAddr:     grpcAddr,
-		Tracer:       tp,
-		ShutdownFunc: func() { _ = engine.Close(); _ = queue.Close(); _ = lis.Close() },
+		HTTPServer: srv,
+		GRPCAddr:   grpcAddr,
+		Tracer:     tp,
+		ShutdownFunc: func() {
+			if closer, ok := engine.(interface{ Close() error }); ok {
+				_ = closer.Close()
+			}
+			_ = queue.Close()
+			_ = lis.Close()
+		},
 		WorkerPool:   workerPool,
 		ReloadCh:     reloadCh,
 		ServerErrors: serverErrors,

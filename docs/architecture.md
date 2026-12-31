@@ -75,6 +75,7 @@ execution.
 | Engine | File | Status |
 |---|---|---|
 | `ONNXRuntimeEngine` | `onnx_runtime.go` | production; CPU + optional CUDA EP; lib path via `ORT_LIB_PATH`/config; uses `ort.NewAdvancedSession` and per-model session pool |
+| `SubprocessEngine` | `subprocess_engine.go` | opt-in process-isolated ONNX worker (`execution_provider.isolation: subprocess`); same binary `--model-worker`, multiplexed gob over private pipes, child `PR_SET_NO_NEW_PRIVS` + Pdeathsig + process-group kill, crash containment/respawn; JSON-safe typed inputs via gob |
 | `TFLiteEngine` (cgo) | `tflite_engine_cgo.go` | build tag `tflite`; needs TF Lite C lib at build |
 | `TFLiteMockEngine` | `tflite_engine_mock.go` | tests only — never in serving path |
 | `GGUFEngine` (llama.cpp) | — | planned (plan.md B1); the LLM-at-edge path |
@@ -95,6 +96,21 @@ sequentially on the ONNX path (plan.md A5); real dynamic batching is B3.
 - **Documented/planned pivot:** `realtime` default (in-memory dispatch) vs
   opt-in `durable` BadgerDB mode (`queue.mode`). Planned as plan.md B5; no
   `queue.mode` config field exists today.
+
+## Model worker isolation
+
+With `execution_provider.isolation: subprocess`, `SubprocessEngine` runs all
+ONNX session/model work in a child process started from the same binary with
+`--model-worker`. Protocol frames travel on file descriptors 3/4 (not
+stdout/stderr, so logs never corrupt the stream). Requests are multiplexed by
+ID; `Predict` supports concurrent in-flight calls and context cancellation
+(returns early while the child may finish in the background). A worker crash
+fails in-flight requests without crashing the server; the next call respawns a
+worker with no loaded models. Linux hardening: child sets `PR_SET_NO_NEW_PRIVS`,
+parent sets `Pdeathsig=SIGKILL` and `Setpgid`, and shutdown/discard kills the
+child process group. Limitation: the child still runs as the same OS user with
+normal filesystem/network access; namespaces/seccomp/Landlock remain future
+hardening.
 
 ## Model registry and verification
 

@@ -72,8 +72,11 @@ orchestration, and releasing GPUs/4 GB footprints as defaults.
 - Model integrity supports RSA-PSS SHA-256 signatures (≥3072-bit key) over
   `<path>.sig` or signed model-directory `manifest.json` + `manifest.json.sig`,
   with an optional `signature_verification.require_manifest` mode.
-- Remaining A5.6 items before exposing untrusted model uploads: model worker
-  isolation/sandboxing and Docker image build verification on a Docker host.
+- Model execution supports opt-in process isolation
+  (`execution_provider.isolation: subprocess`) with child hardening and crash
+  containment; remaining A5.6 items before exposing untrusted model uploads:
+  Docker image build verification on a Docker host and stronger kernel-level
+  sandboxing (namespaces/seccomp/Landlock).
 
 ## Model and license governance
 

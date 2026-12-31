@@ -93,13 +93,24 @@ a demonstrated impact.
   - Example signing: write `manifest.json`, then
     `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:auto -sign key.pem -out manifest.sig manifest.json && base64 -w0 manifest.sig > manifest.json.sig`
     (never commit private keys).
-  Model isolation/worker sandboxing (A5.6) is still future work; restrict
-  registry write access for untrusted uploads.
+  Model execution can run in a separate model worker process by setting
+  `execution_provider.isolation: subprocess` (default `inprocess`). The
+  subprocess engine (`internal/inference`) spawns the same binary with
+  `--model-worker`, communicates over private pipe fds 3/4 with gob framing,
+  sets Linux `PR_SET_NO_NEW_PRIVS` in the child, configures a parent-death
+  SIGKILL and its own process group (killed on shutdown/discard), and contains
+  worker crashes: in-flight calls fail, the server stays up, and the next call
+  respawns a fresh worker (loaded models must be reloaded). This is process
+  isolation, not a full kernel sandbox: the child still runs as the same OS
+  user with normal filesystem/network access; namespaces/seccomp/Landlock
+  hardening remains future work. Restrict registry write access for untrusted
+  uploads.
 - Go is pinned at 1.27.5 (post-quantum hybrid TLS X25519MLKEM768 negotiated by
   default; copy test verifies) and ONNX Runtime is pinned at 1.32.0 (≥1.27.0
   floor) in CI, scripts, and Dockerfile. CI runs pinned `govulncheck v1.11.0`;
   gRPC enforces `x-api-key` metadata auth on unary/stream RPCs when `api_key`
   is configured and does not register server reflection (tested). Remaining
-  A5.6 items model worker isolation/sandboxing and Docker image build
-  verification still apply before exposing untrusted model uploads; project
-  governance is documented in `GOVERNANCE.md`; GGUF support is future.
+  Remaining A5.6 verification: Docker image build on a Docker host (no local
+  daemon) and stronger kernel-level sandboxing (namespaces/seccomp/Landlock)
+  beyond the opt-in process-isolated model worker; project governance is
+  documented in `GOVERNANCE.md`; GGUF support is future.

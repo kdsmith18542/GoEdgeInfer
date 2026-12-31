@@ -208,3 +208,16 @@ func TestDefaultModelManagerListModelsUsesEngine(t *testing.T) {
 		t.Fatalf("ListModels() with nil engine = %v, want empty", got)
 	}
 }
+
+func TestNewServerWithConfig_UnsupportedIsolation(t *testing.T) {
+	cfg := &config.Config{
+		Pipeline:       []map[string]interface{}{},
+		ServerPort:     "0",
+		WorkerPoolSize: 1,
+		ModelPath:      "testdata/test_model.onnx",
+	}
+	cfg.ExecutionProvider.Isolation = "bogus"
+	if _, err := NewServerWithConfig(cfg); err == nil {
+		t.Fatal("expected unsupported execution_provider.isolation error")
+	}
+}

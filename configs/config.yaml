@@ -43,6 +43,8 @@ jwt:
 execution_provider:
   type: "cuda"
   device_id: 0
+  # "inprocess" (default) or "subprocess" (isolated ONNX model worker)
+  isolation: "inprocess"
 
 # ONNX Runtime shared library
 # lib_path: override the libonnxruntime.so location (env ORT_LIB_PATH wins)
