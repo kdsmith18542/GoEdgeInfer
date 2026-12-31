@@ -89,6 +89,9 @@
   - Batch inference handler fixed: submits raw per-item inputs to the worker
     pool (previously passed a `*worker.Task` wrapper as model input); test
     captures raw arrays at the engine.
+  - System metrics wired: `metrics.RegisterSysMetrics()` called from server
+    startup, exposing CPU/memory/disk Prometheus gauges; tests verify
+    registration.
 
 ## Now — prove the schema/constraint layer
 

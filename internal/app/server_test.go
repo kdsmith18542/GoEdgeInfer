@@ -12,6 +12,7 @@ import (
 	"github.com/kdsmith18542/GoEdgeInfer/internal/config"
 	"github.com/kdsmith18542/GoEdgeInfer/internal/inference"
 	"github.com/kdsmith18542/GoEdgeInfer/internal/model"
+	"github.com/prometheus/client_golang/prometheus"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -52,9 +53,35 @@ func TestNewServer_Ok(t *testing.T) {
 		WorkerPoolSize: 1,
 		ModelPath:      "testdata/test_model.onnx",
 	}
-	_, err = NewServerWithConfig(cfg)
+	srv, err := NewServerWithConfig(cfg)
 	if err != nil {
 		t.Errorf("expected no error, got %v", err)
+	}
+	if srv != nil {
+		t.Cleanup(func() {
+			if srv.ShutdownFunc != nil {
+				srv.ShutdownFunc()
+			}
+		})
+	}
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatalf("gather metrics: %v", err)
+	}
+	want := map[string]bool{
+		"goedgeinfer_cpu_usage_percent": false,
+		"goedgeinfer_mem_usage_bytes":   false,
+		"goedgeinfer_disk_usage_bytes":  false,
+	}
+	for _, family := range families {
+		if _, ok := want[family.GetName()]; ok {
+			want[family.GetName()] = true
+		}
+	}
+	for name, found := range want {
+		if !found {
+			t.Errorf("expected system metric %s to be registered", name)
+		}
 	}
 }
 
