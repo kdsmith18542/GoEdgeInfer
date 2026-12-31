@@ -141,7 +141,7 @@ Custom tool handlers can be embedded via `gateway.RegisterTool` and return
   tolerant parser, JSON Schema-subset validation, argument-name restore,
   `schemaeval` CLI and sample/catalog cases.
 - **Model-aware gateway (new):** `cmd/edgegateway` / `internal/gateway` OpenAI
-  compatible non-streaming proxy in front of llama-server; auto-selects native
+  compatible proxy (SSE streaming + non-stream) in front of llama-server; auto-selects native
   tools for native models, constrained JSON for non-native models, validates
   tool calls, retries with repair feedback, and supports an opt-in allowlisted
   tool loop, deterministic `DirectResponse` value-copy, approval-required
@@ -173,6 +173,7 @@ configs/              config.yaml (placeholders only — see SECURITY.md)
 docs/                 current API/architecture notes + pivot design
 scripts/              eval cases and test helpers
 SECURITY.md           security policy (no secrets; report privately)
+GOVERNANCE.md         scope, maintainership, contribution/release policies
 LICENSE               MIT
 ```
 
@@ -198,6 +199,7 @@ Branch protection on `master` requires `checks`, `secret-scan`, and
   DirectResponse, approval escalation, grounding verification, custom handler
   embedding
 - `GoEdgeInfer.md` — architecture and design notes
+- `GOVERNANCE.md` — scope, maintainership, contribution, security/release policy
 - `docs/API.md` — existing HTTP API reference + known gaps
 - `docs/architecture.md` — current component map
 - `SECURITY.md` — vulnerability reporting and secret policy

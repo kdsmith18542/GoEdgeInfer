@@ -222,6 +222,7 @@ bufconn tests, reflection explicitly not registered (tested); pinned
 delegates to engine, versioned unload honors `:version`, CLI `reload` hits
 `/reload`, docs synced; signed model-directory manifests (`manifest.json` +
 `.sig`, traversal/duplicate/unknown-field rejection, `require_manifest`
-option, legacy `.sig` fallback) verified before registration with tests. Still
-open from A5.6: model worker isolation, governance, Docker image build
-verification on a Docker host; docs must match code.
+option, legacy `.sig` fallback) verified before registration with tests;
+`GOVERNANCE.md` documents scope, maintainership, contribution/security/release
+and model-license policies. Still open from A5.6: model worker isolation,
+Docker image build verification on a Docker host; docs must match code.
