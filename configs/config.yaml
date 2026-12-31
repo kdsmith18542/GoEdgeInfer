@@ -30,9 +30,10 @@ jwt:
   enabled: false
   issuer: ""
   audience: ""
-  jwks_url: ""
+  jwks_url: "" # RS256: JWKS endpoint (RSA keys >=2048 bits, cached 5m)
+  public_key_pem: "" # RS256: inline PEM or path to RSA public key (>=2048 bits); alternatively jwks_url
   secret: "changeme-jwt-secret"
-  algorithm: "HS256"
+  algorithm: "HS256" # HS256 (secret) or RS256 (public_key_pem / jwks_url)
   require_role: "admin"
   require_scope: "manage"
 

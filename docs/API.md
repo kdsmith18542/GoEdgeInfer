@@ -17,11 +17,16 @@ Base URL: `http://localhost:8080`.
 - Every `/api/v1/*` response carries an `X-Request-ID` header (echoed from the
   request or generated).
 - Management routes under `/api/v1/mgmt/*` also require an
-  `Authorization: Bearer <JWT>` when `jwt.enabled` is true. The middleware
-  validates HS256 tokens signed with `jwt.secret` (RS256 code exists in the
-  middleware but the key is not wired through config) and checks
-  `jwt.issuer`, `jwt.audience`, `jwt.require_role`, and `jwt.require_scope`
-  when configured. A missing/invalid token returns `401`; a missing required
+  `Authorization: Bearer <JWT>` when `jwt.enabled` is true. Supported
+  algorithms (pinned to the configured algorithm via
+  `jwt.WithValidMethods`): `HS256` using `jwt.secret`; `RS256` using
+  `jwt.public_key_pem` (inline PEM or path to a PEM file, RSA key ≥2048 bits)
+  or `jwt.jwks_url` (JWKS endpoint; RSA keys ≥2048 bits, cached 5 minutes,
+  selected by `kid`, refetched on unknown `kid` with a 10s minimum refresh
+  interval; `use` must be absent/`sig` and `alg` absent/`RS256`). The middleware
+  checks `jwt.issuer`, `jwt.audience` (string or array claim),
+  `jwt.require_role`, and `jwt.require_scope` (exact space-delimited or array
+  scope match). A missing/invalid token returns `401`; a missing required
   claim/role returns `403`.
 
 ## System

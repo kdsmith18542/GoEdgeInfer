@@ -69,8 +69,11 @@ a demonstrated impact.
 - All `/api/v1/*` routes — including `/api/v1/public/health` — require an
   `X-API-Key` header (or `api_key` query parameter). Management routes under
   `/api/v1/mgmt/*` additionally require a Bearer JWT when `jwt.enabled` is
-  true; role/scope claims are checked. `/api/v1/mgmt/system/config` is
-  admin-only.
+  true; the algorithm is pinned to `jwt.algorithm` (`HS256` with
+  `jwt.secret`, or `RS256` with RSA ≥2048-bit `jwt.public_key_pem` inline/file
+  or `jwt.jwks_url` with caching/kid refresh). Issuer, audience (string/array),
+  exact role, and exact scope claims are checked. `/api/v1/mgmt/system/config`
+  is admin-only.
 - Rate limiting is a single process-wide token bucket (10 rps, burst 20), not
   per-key; per-key limits are not implemented.
 - Request IDs are added as `X-Request-ID`. Audit events are structured log

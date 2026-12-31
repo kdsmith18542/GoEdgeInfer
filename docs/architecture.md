@@ -133,9 +133,11 @@ directly (see `docs/API.md`).
 
 - `/health`, `/metrics`: unauthenticated.
 - Everything else HTTP: `X-API-Key` (header or query).
-- `/api/v1/mgmt/*`: above plus JWT when `jwt.enabled` (HS256 wired from
-  config; role/scope claims enforced by middleware); `/mgmt/system/config`
-  additionally admin-only and `/mgmt/remote/models` checks role admin/ops.
+- `/api/v1/mgmt/*`: above plus JWT when `jwt.enabled` (algorithm pinned;
+  HS256 secret or RS256 static PEM/JWKS with cached `kid` refresh; issuer,
+  audience string/array, exact role/scope enforced by middleware);
+  `/mgmt/system/config` additionally admin-only and `/mgmt/remote/models`
+  checks role admin/ops.
 - gRPC: `x-api-key` metadata auth (unary + stream interceptors) when
   `api_key` is configured; server reflection not registered; plaintext listener.
 - Secrets come from env/vault. Never the repo (see `SECURITY.md`).

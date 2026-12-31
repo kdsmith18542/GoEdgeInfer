@@ -42,6 +42,7 @@ type Config struct {
 		Issuer       string `mapstructure:"issuer"`
 		Audience     string `mapstructure:"audience"`
 		JWKSURL      string `mapstructure:"jwks_url"`
+		PublicKeyPem string `mapstructure:"public_key_pem"`
 		Secret       string `mapstructure:"secret"`
 		Algorithm    string `mapstructure:"algorithm"`
 		RequireRole  string `mapstructure:"require_role"`
@@ -63,6 +64,7 @@ type JWTConfig struct {
 	Issuer       string `mapstructure:"issuer"`
 	Audience     string `mapstructure:"audience"`
 	JWKSURL      string `mapstructure:"jwks_url"`
+	PublicKeyPem string `mapstructure:"public_key_pem"`
 	Secret       string `mapstructure:"secret"`
 	Algorithm    string `mapstructure:"algorithm"`
 	RequireRole  string `mapstructure:"require_role"`
