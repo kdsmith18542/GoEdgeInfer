@@ -60,6 +60,19 @@ func SelectTools(tools []Tool, query string, max int) []Tool {
 				}
 			}
 		}
+		// Prefer specific names over near-match distractors: penalize name
+		// tokens that do not match the query at all (e.g. lookup_invoice vs
+		// lookup_invoice_archive for "look up invoice").
+		matchedName := 0
+		for nt := range nameTokens {
+			for qt := range qTokens {
+				if nt == qt || strings.HasPrefix(nt, qt) || strings.HasPrefix(qt, nt) {
+					matchedName++
+					break
+				}
+			}
+		}
+		score -= 0.75 * float64(len(nameTokens)-matchedName)
 		scores = append(scores, scored{idx: i, score: score})
 	}
 	sort.SliceStable(scores, func(i, j int) bool {

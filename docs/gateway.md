@@ -136,8 +136,10 @@ go run ./cmd/edgegateway \
 - `--max-tools N` / `Gateway.MaxTools`: for large catalogs, deterministically
   rank tools lexically (name/description/argument/enum match to last user
   message, camelCase-aware tokens, word-boundary full-name matching so short
-  names like `ls` do not boost on substrings of ordinary words) and send at
-  most N tools upstream. Response header `X-GoEdgeInfer-Tools-Selected: N/M`
+  names like `ls` do not boost on substrings of ordinary words, and a small
+  specificity penalty for unmatched name tokens so `lookup_invoice` outranks
+  near-match distractors like `lookup_invoice_archive`) and send at most N
+  tools upstream. Response header `X-GoEdgeInfer-Tools-Selected: N/M`
   reports filtering. 104-tool and 304-tool Qwen smokes with `--max-tools 8`
   each passed all 5 catalog cases (304-tool: p95 2.63s, RSS peak 1125 MiB,
   64 °C).

@@ -81,6 +81,9 @@
     adversarial unit tests; 104-tool catalog smoke re-run 5/5 (61 °C).
   - Broader catalog evidence: 304-tool catalog through gateway
     `--max-tools 8` passed 5/5 (p95 2.63s, RSS peak 1124.7 MiB, 64 °C).
+  - Near-name adversarial retrieval: specificity penalty for unmatched tool
+    name tokens so `lookup_invoice` outranks `lookup_invoice_archive`/draft
+    distractors; unit test covers 8 distractors ordered before target.
   - OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream
     (relays status/body; GET required); real OpenAI Python SDK smoke passed
     models.list, tool-required call, and streaming (no-tools + tool-mode).
@@ -134,9 +137,9 @@
   (numeric/token/phrase matching) in addition to heuristic extraction;
   semantic entailment and broader reliability evidence for corrected answers
   remain future work.
-- Broaden eval evidence further (semantic grounding checks, adversarial
-  near-match tool names); 50-case runs for Qwen/LFM3/Smol and 104/304-tool
-  catalog smokes now exist (all 5/5 via gateway `--max-tools 8`).
+- Broaden eval evidence further (semantic grounding checks); 50-case runs for
+  Qwen/LFM3/Smol, 104/304-tool catalog smokes (all 5/5 via gateway
+  `--max-tools 8`), and near-name adversarial selection tests now exist.
 - Improve automatic repair strategy beyond client-signaled `tool_choice`;
   prior validate/repair loop did not materially help no-call misses when the
   caller leaves tool_choice=auto.
