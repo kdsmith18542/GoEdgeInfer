@@ -474,3 +474,45 @@ func TestAPI_UnloadModelVersionedUsesVersionParam(t *testing.T) {
 		t.Fatalf("UnloadModelWithTracing got (%q,%q), want (test_model,v2)", engine.gotModelID, engine.gotVersion)
 	}
 }
+
+type batchInputCaptureEngine struct {
+	dummyEngine
+	got chan interface{}
+}
+
+func (e *batchInputCaptureEngine) Predict(ctx context.Context, modelID, version string, input interface{}) (*inference.Prediction, error) {
+	e.got <- input
+	return &inference.Prediction{ModelID: modelID, Output: input, Latency: 1}, nil
+}
+
+func TestAPI_BatchPredictPassesRawInputs(t *testing.T) {
+	r := gin.Default()
+	engine := &batchInputCaptureEngine{got: make(chan interface{}, 2)}
+	workerPool := worker.NewWorkerPool(engine, 1, nil, nil, nil)
+	apiInstance := newTestAPI(engine, workerPool, nil)
+	SetupRoutes(r, apiInstance, "testkey", config.JWTConfig{}, zap.NewNop())
+
+	body := `{"inputs":[[1,2],[3,4]]}`
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/infer/batch/test_model", bytes.NewReader([]byte(body)))
+	req.Header.Set("X-API-Key", "testkey")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d %s", w.Code, w.Body.String())
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case input := <-engine.got:
+			if _, isTask := input.(*worker.Task); isTask {
+				t.Fatalf("engine received *worker.Task instead of raw input")
+			}
+			arr, ok := input.([]interface{})
+			if !ok || len(arr) != 2 {
+				t.Fatalf("unexpected batch input %T %v", input, input)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("timed out waiting for batch input %d", i)
+		}
+	}
+}

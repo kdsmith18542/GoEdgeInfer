@@ -550,15 +550,8 @@ func (a *API) BatchPredict(c *gin.Context) {
 	// Process batch prediction
 	results := make([]interface{}, 0, len(req.Inputs))
 	for _, input := range req.Inputs {
-		// Create a prediction task
-		task := &worker.Task{
-			ModelID:      modelID,
-			ModelVersion: version,
-			Input:        input,
-		}
-
-		// Submit task to worker pool
-		resultCh, errCh := a.workerPool.Submit(modelID, version, task)
+		// Submit each raw input to the worker pool.
+		resultCh, errCh := a.workerPool.Submit(modelID, version, input)
 
 		// Wait for result or error
 		select {
