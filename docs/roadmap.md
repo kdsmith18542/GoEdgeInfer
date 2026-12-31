@@ -79,6 +79,8 @@
   - Tool retrieval hardening: camelCase-aware tokens, `[]string` enum tokens,
     word-boundary full-name matching (short names no longer match substrings);
     adversarial unit tests; 104-tool catalog smoke re-run 5/5 (61 °C).
+  - OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream
+    (relays status/body; GET required).
 
 ## Now — prove the schema/constraint layer
 
