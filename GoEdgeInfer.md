@@ -64,10 +64,11 @@ Current code:
   optional allowlisted tool loop (RegisterTool/builtins echo/get_time;
   unregistered calls returned to client, no arbitrary execution),
   `DirectResponse` verbatim value-copy, `RequireApproval` escalation,
-  `MaxTools` lexical tool retrieval for large catalogs, and opt-in
-  `VerifyGrounding` fact verification with bounded correction and fail-closed
-  422, plus SSE streaming (live no-tools passthrough, buffered validated
-  tool-mode chunks); see `docs/gateway.md`.
+  `MaxTools` lexical tool retrieval for large catalogs, `tool_choice`
+  enforcement (`required`/`none`/named function), and opt-in `VerifyGrounding`
+  fact verification with bounded correction and fail-closed 422, plus SSE
+  streaming (live no-tools passthrough, buffered validated tool-mode chunks);
+  see `docs/gateway.md`.
 - `cmd/schemaeval` — 50-case + catalog eval harness (25-tool default, 100+
   tool via `--extra-tools`) with raw/native-adapted/adapted/constrained/repair
   modes and RSS sampling.

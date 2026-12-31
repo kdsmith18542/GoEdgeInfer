@@ -71,6 +71,11 @@
   - `GOVERNANCE.md`: scope/non-goals, solo maintainer + PR/branch-protection
     decisions, contribution rules, release/versioning, security/dependency
     policy (govulncheck/CodeQL/gitleaks/Dependabot), model-license policy.
+  - Gateway `tool_choice` enforcement: `auto`/`required`/`none`/named function
+    validated across native, constrained, adapted strategies with repair,
+    422 fail-closed, named tool preserved under `--max-tools`, cleared after
+    server-side tool execution; real Qwen smoke fixed the previously missed
+    `update_order_items` call with `tool_choice: "required"`.
 
 ## Now — prove the schema/constraint layer
 
@@ -80,8 +85,9 @@
 - Broaden eval evidence further (adversarial retrieval at larger catalogs,
   semantic grounding checks); 50-case runs for Qwen/LFM3/Smol and 104-tool
   catalog now exist.
-- Improve repair strategy (constrained retry/stronger feedback); current
-  repair loop did not materially help.
+- Improve automatic repair strategy beyond client-signaled `tool_choice`;
+  prior validate/repair loop did not materially help no-call misses when the
+  caller leaves tool_choice=auto.
 - True token-incremental streaming for tool-mode final answers (current
   tool-mode SSE is buffered after validation for repair/tool-loop integrity).
 - Schema compaction/retrieval only if proven on larger catalogs or non-native
