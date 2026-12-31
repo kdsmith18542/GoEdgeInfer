@@ -114,7 +114,11 @@ orchestration, training foundation models.
   `tools/list`, `tools/call`) with `RegisterToolSpec` schemas, built-in specs,
   argument validation, `DirectResponse`/error results, approval refusal,
   JSON/batch/notification transport handling; modern 2026-07-28
-  `server/discover`/`_meta` era and SSE responses remain future. Grounding
+  `server/discover`/`_meta` era and SSE responses remain future. Reload/audit:
+  `/api/v1/mgmt/system/reload` signals reload channel (200/429/503), legacy
+  `/reload` shares channel; both audited; model load/unload/error audited.
+  Router-backed CLI contract test covers all commands against real API router.
+  Grounding
   field-level policy: `GroundedResult{Value, RequiredFacts}` lets handlers
   specify exact facts (numeric/token/phrase) replacing heuristic extraction;
   explicit facts enforced even if in user prompt; empty list disables

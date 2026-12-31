@@ -141,5 +141,5 @@ directly (see `docs/API.md`).
 - Secrets come from env/vault. Never the repo (see `SECURITY.md`).
 - Audit logging is structured application logging (zap), not a durable audit
   store; coverage includes inference/batch events, model info, and remote
-  list/upload/delete/cleanup (model load/unload and system reload are not yet
-  audited).
+  list/upload/delete/cleanup, model load/unload/error, and system reload
+  requests (API + legacy `/reload`).

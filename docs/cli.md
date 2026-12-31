@@ -13,7 +13,8 @@ export GOEDGEINFER_TOKEN=your-jwt   # optional; sent as Authorization: Bearer fo
 > command was false — no such file exists. Actual unit tests are in
 > `cmd/goedgeinferctl/main_test.go` (request helper error handling, JWT
 > generation/validation, batch runner, CLI usage/error paths). A full
-> live-server contract test is still an open item from plan.md A9.
+> live-server contract test now exists as `contract_test.go` (router-backed
+> httptest server with mock engine; A9 closed for CLI routes).
 
 | Command | Maps to |
 |---|---|
@@ -35,9 +36,9 @@ Notes (verified at HEAD):
   `--token` / `GOEDGEINFER_TOKEN` is set. Management commands against a server
   with `jwt.enabled: true` need a token satisfying its configured
   issuer/audience/role/scope; local `jwt generate` can mint an HS256 token.
-- `reload` targets the wired `POST /reload` route (`{"status":"reload_triggered"}`,
-  `429` if a reload is already pending). The API route
-  `/api/v1/mgmt/system/reload` remains an acknowledgment stub.
+- `reload` targets `POST /reload` (`{"status":"reload_triggered"}`, `429` if
+  a reload is already pending). The management route
+  `/api/v1/mgmt/system/reload` now signals the same reload channel (audited).
 - `batch-infer` sends inputs sequentially and emits one result per line/entry.
 - Both the flag parser and the package-level `--server`/`--apikey` variables
   are synchronized in `runCLI`, so flags are no longer silently ignored.
@@ -48,5 +49,8 @@ Notes (verified at HEAD):
 go test ./cmd/goedgeinferctl/
 ```
 
-Existing tests cover helper behavior, JWT functions, batch runner, and usage
-errors; a router-backed contract test remains a TODO (plan.md A9).
+Tests cover helper behavior, JWT functions, batch runner, usage errors, and a
+router-backed contract test (`contract_test.go`) that boots the real API router
+with mock engine/remote manager and exercises CLI commands end-to-end
+(list/load/unload models, reload, remote list/upload/delete/cleanup, batch
+infer, JWT generate/validate).
