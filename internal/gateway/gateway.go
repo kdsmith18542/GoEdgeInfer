@@ -117,6 +117,7 @@ type Gateway struct {
 
 	handlersMu sync.RWMutex
 	handlers   map[string]ToolHandler
+	toolSpecs  map[string]ToolSpec
 	approvals  map[string]bool
 }
 
@@ -140,6 +141,7 @@ func NewGateway(upstream, defaultModel, strategy string, repairAttempts int) (*G
 		MaxToolRounds:    3,
 		GroundingRetries: 1,
 		handlers:         make(map[string]ToolHandler),
+		toolSpecs:        make(map[string]ToolSpec),
 		approvals:        make(map[string]bool),
 	}
 	if !auto {
@@ -157,6 +159,7 @@ func (g *Gateway) Handler() http.Handler {
 	})
 	mux.HandleFunc("/v1/chat/completions", g.handleChat)
 	mux.HandleFunc("/v1/models", g.handleModels)
+	mux.HandleFunc("/mcp", g.handleMCP)
 	return mux
 }
 

@@ -68,7 +68,9 @@ Current code:
   enforcement (`required`/`none`/named function), and opt-in `VerifyGrounding`
   fact verification with bounded correction and fail-closed 422, plus SSE
   streaming (live no-tools passthrough, buffered validated tool-mode chunks);
-  see `docs/gateway.md`.
+  stateless MCP Streamable-HTTP legacy endpoint (`POST /mcp`: initialize,
+  ping, tools/list, tools/call) exposing registered tools with schema
+  validation and approval protection; see `docs/gateway.md`.
 - `cmd/schemaeval` — 50-case + catalog eval harness (25-tool default, 100+
   tool via `--extra-tools`) with raw/native-adapted/adapted/constrained/repair
   modes and RSS sampling.

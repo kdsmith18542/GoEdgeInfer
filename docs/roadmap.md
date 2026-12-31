@@ -113,6 +113,12 @@
     dispatch (no BadgerDB); opt-in `durable` persists/acknowledges pending
     tasks with version-preserving recovery; invalid mode rejected; config/
     server tests + persistence/architecture/API/metrics docs updated.
+  - MCP-friendly endpoint: stateless legacy Streamable-HTTP JSON-RPC at
+    `POST /mcp` (initialize versions through 2025-11-25, ping, tools/list,
+    tools/call) exposing registered tool specs with schema validation,
+    approval refusal, DirectResponse verbatim text, batch/notification
+    handling; tests added. Modern 2026-07-28 `_meta`/`server/discover` era,
+    SSE streams, resources/prompts remain future.
 
 ## Now — prove the schema/constraint layer
 
@@ -134,7 +140,9 @@
 ## Next — usable FOSS edge tool gateway
 
 - OpenAI-compatible + MCP-friendly edge endpoint with schema-constrained tool
-  calls; llama-server sidecar adapter; single Go binary/CLI.
+  calls (OpenAI chat/models and legacy MCP tools done; modern MCP 2026-07-28
+  era/SSE/resources future); llama-server sidecar adapter; single Go
+  binary/CLI.
 - Safe tool dispatch helpers: allowlist, deterministic value copying,
   validation errors, human escalation for consequential actions.
 - Reproducible benchmark report + model/license notes; optional ONNX/TFLite

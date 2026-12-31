@@ -50,6 +50,35 @@ streaming all worked end-to-end against Qwen3.5-0.8B (peak 62 °C).
 - Tool-mode streaming still sends the same `X-GoEdgeInfer-*` headers before
   the SSE body starts; no-tools raw passthrough leaves headers to upstream.
 
+### MCP endpoint (`/mcp`)
+
+`POST /mcp` is a stateless MCP Streamable-HTTP (legacy initialize handshake)
+endpoint exposing registered gateway tool handlers:
+
+- Methods: `initialize` (legacy protocol versions `2024-11-05`, `2025-03-26`,
+  `2025-06-18`, `2025-11-25`; unknown versions fall back to `2025-11-25`),
+  `ping`, `notifications/initialized`, `notifications/cancelled`,
+  `tools/list`, and `tools/call`.
+- JSON-RPC 2.0 responses are returned as `application/json` (single object or
+  batch array); notifications return `202 Accepted` with an empty body.
+  Malformed JSON returns HTTP 400 with `-32700`; malformed/non-object requests
+  return `-32600`; unknown methods `-32601`; invalid params/arguments/unknown
+  tools `-32602`.
+- Registered tools use `RegisterToolSpec(name, description, parameters,
+  handler)` (or built-ins `echo`/`get_time` with built-in schemas);
+  `RegisterTool` registers a handler with a permissive object schema.
+  `tools/list` returns `inputSchema` from the registered spec; `tools/call`
+  validates arguments against that schema before execution.
+- Tool execution errors return an MCP tool result with `isError: true` and the
+  error text (not a protocol error). `DirectResponse` content is copied
+  verbatim; other results are JSON-encoded text content. Tools marked with
+  `RequireApproval` are never executed via `/mcp` and return `isError: true`
+  ("tool requires human approval").
+- Current limits: legacy initialize-handshake versions only (the modern
+  2026-07-28+ `server/discover`/`_meta` era is not implemented); no SSE
+  response stream (JSON responses only), no sessions, resources, prompts, or
+  sampling. `GET`/`DELETE /mcp` return `405`.
+
 ### Tool choice enforcement
 
 The gateway honors OpenAI `tool_choice` values:
