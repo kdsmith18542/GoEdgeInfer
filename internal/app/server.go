@@ -22,6 +22,7 @@ import (
 	"github.com/kdsmith18542/GoEdgeInfer/internal/processing"
 	"github.com/kdsmith18542/GoEdgeInfer/internal/worker"
 	"github.com/kdsmith18542/GoEdgeInfer/pkg/logging"
+	"github.com/kdsmith18542/GoEdgeInfer/pkg/metrics"
 	"github.com/kdsmith18542/GoEdgeInfer/proto"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -211,6 +212,8 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to initialize persistent queue: %w", err)
 	}
+
+	metrics.RegisterSysMetrics()
 
 	workerPool := worker.NewWorkerPool(engine, cfg.WorkerPoolSize, queue, pipeline, tracer)
 	workerPool.RecoverFromPersistentQueue()

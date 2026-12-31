@@ -96,7 +96,8 @@ orchestration, training foundation models.
   recovery preserves model version without re-enqueue drain loop); tests added.
   BatchPredict now submits raw per-item inputs to the worker pool instead of
   wrapping them in an unused `*worker.Task`; regression test asserts engine
-  receives raw arrays.
+  receives raw arrays. `metrics.RegisterSysMetrics()` now called from
+  `NewServerWithConfig`, exposing CPU/memory/disk gauges (tested).
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`
