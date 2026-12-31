@@ -68,6 +68,9 @@
     registration; rejects tampering/unlisted files/traversal/duplicates/
     unknown fields; `require_manifest` option disables legacy `<path>.sig`
     fallback.
+  - `GOVERNANCE.md`: scope/non-goals, solo maintainer + PR/branch-protection
+    decisions, contribution rules, release/versioning, security/dependency
+    policy (govulncheck/CodeQL/gitleaks/Dependabot), model-license policy.
 
 ## Now — prove the schema/constraint layer
 
@@ -94,9 +97,9 @@
 - Reproducible benchmark report + model/license notes; optional ONNX/TFLite
   small-model structured-output path.
 - Fix remaining pre-pivot hygiene if paths kept: Docker image build
-  verification on a host with Docker daemon; A5.6 model worker isolation /
-  governance (gRPC API-key auth + reflection-disabled tests, pinned govulncheck
-  in CI, and signed model-directory manifests are done).
+  verification on a host with Docker daemon; A5.6 model worker isolation
+  (gRPC API-key auth + reflection-disabled tests, pinned govulncheck in CI,
+  signed model-directory manifests, and governance docs are done).
 
 ## Later — only if evidence shows a gap
 

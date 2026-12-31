@@ -100,5 +100,6 @@ a demonstrated impact.
   floor) in CI, scripts, and Dockerfile. CI runs pinned `govulncheck v1.11.0`;
   gRPC enforces `x-api-key` metadata auth on unary/stream RPCs when `api_key`
   is configured and does not register server reflection (tested). Remaining
-  A5.6 items (model worker isolation, governance) still apply before
-  exposing untrusted model uploads; GGUF support is future.
+  A5.6 items model worker isolation/sandboxing and Docker image build
+  verification still apply before exposing untrusted model uploads; project
+  governance is documented in `GOVERNANCE.md`; GGUF support is future.
