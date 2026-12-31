@@ -79,8 +79,6 @@ func ParseToolCalls(text string) ([]ToolCall, error) {
 	if len(calls) == 0 {
 		if tc, ok := parseCallJSON([]byte(strings.TrimSpace(text))); ok {
 			add(tc)
-		} else if _, _, err := extractJSONObject(strings.TrimSpace(text)); err == nil {
-			// There is JSON but it was not a tool call; leave calls empty.
 		}
 	}
 
