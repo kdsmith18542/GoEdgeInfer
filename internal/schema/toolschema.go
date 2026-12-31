@@ -207,7 +207,25 @@ func (a *Adaptation) SystemPrompt() string {
 	var b strings.Builder
 	b.WriteString("You can call one tool. To call it, output a single line:\n")
 	b.WriteString("TOOL_CALL {\"name\":\"<tool>\",\"arguments\":{...}}\n")
-	b.WriteString("Do not use Markdown or add prose around TOOL_CALL. If no tool is needed, answer normally.\n\nTools:\n")
+	b.WriteString("Do not use Markdown or add prose around TOOL_CALL. If no tool is needed, answer normally.\n\n")
+	b.WriteString(a.toolListText())
+	return b.String()
+}
+
+// SystemPromptJSON is the constrained-decoding variant: the model must return
+// one JSON object, either a tool call or a direct answer.
+func (a *Adaptation) SystemPromptJSON() string {
+	var b strings.Builder
+	b.WriteString("You can call one tool. Return only one JSON object, with no Markdown or extra text.\n")
+	b.WriteString("To call a tool: {\"name\":\"<tool>\",\"arguments\":{...}}\n")
+	b.WriteString("You MUST call a tool when the request asks for live, file, stored, or computed data a tool can provide; never invent tool results. Only use {\"answer\":\"<brief answer>\"} for general chat when no tool applies.\n\n")
+	b.WriteString(a.toolListText())
+	return b.String()
+}
+
+func (a *Adaptation) toolListText() string {
+	var b strings.Builder
+	b.WriteString("Tools:\n")
 	for _, t := range a.Tools {
 		b.WriteString("- ")
 		b.WriteString(t.Name)

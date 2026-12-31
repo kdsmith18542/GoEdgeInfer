@@ -15,24 +15,28 @@
     parser, JSON Schema-subset validation, restore/validate.
   - `cmd/schemaeval`: raw vs adapted JSONL eval harness against llama-server.
   - `scripts/schema_eval_cases.jsonl`: 8 starter cases.
-  - Initial smoke on Qwen3.5-0.8B: raw native 8/8, adapted 7/8; SmolLM2-135M
-    adapted 2/8 (no-call only). Too easy/needs constrained decoding.
+  - 22-case eval + constrained/repair modes (`raw`, `native-repair`,
+    `native-adapted`, `native-adapted-repair`, `adapted`, `constrained`,
+    `repair`, `constrained-repair`).
+  - Results: Qwen3.5-0.8B raw native 21/22 vs adapted text 14/22 vs
+    constrained JSON 13/22 vs native-adapted 20/22; SmolLM2-135M constrained
+    JSON 6/22 (p95 547ms) vs adapted 4/22. Peak Tctl 73 °C under 78 °C guard.
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
     LFM3-1.7B compact (~2 GB).
 
 ## Now — prove the schema/constraint layer
 
-- Expand eval to 30–100 harder cases: multi-tool, nested/array args, enums,
-  required/optional, no-call restraint, tool-result follow-up, JSON extraction.
-- Add constrained decoding mode (llama-server grammar/JSON schema /
-  `response_format`) and validation+repair loop; compare raw, adapted,
-  constrained, adapted+constrained.
+- Build model-aware protocol selection: native tools for Qwen/LFM3/Gemma/
+  Granite; constrained JSON for non-native models; selective schema
+  compaction only when measured helpful (large tool catalogs/non-native).
+- Expand eval to 30–100 cases incl. tool catalog scale/retrieval (20–100 tools),
+  multi-turn tool-result follow-up, harder nested arrays, no-call restraint.
+- Improve repair strategy (constrained retry/stronger feedback); current
+  repair loop did not materially help.
 - Measure peak RSS/latency across Qwen3.5-0.8B, SmolLM2-135M, LFM3-1.7B on
   cheap CPU with capped context and ≤80 °C local thermal guard.
-- Harden schema adaptation v2 (avoid harmful renames, tool retrieval/splitting
-  for large catalogs, bounded retry/no-call policy).
-- Clean up pivot surface: remove remaining billing references/docs (done),
-  simplify/retire old metered/SaaS language, verify docs match code.
+- Test LFM3-1.7B compact tier (~2 GB, LFM license) as next model.
+- Simplify/retire old metered/SaaS language and verify docs match code.
 
 ## Next — usable FOSS edge tool gateway
 
