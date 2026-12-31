@@ -119,6 +119,11 @@
     approval refusal, DirectResponse verbatim text, batch/notification
     handling; tests added. Modern 2026-07-28 `_meta`/`server/discover` era,
     SSE streams, resources/prompts remain future.
+  - Audit + reload + CLI contract: API `/mgmt/system/reload` signals real
+    reload channel (200/429/503), legacy `/reload` shares channel, both
+    audited; model load/unload/error audited; router-backed CLI contract test
+    covers list/load/unload models, reload, remote list/upload/delete/cleanup,
+    batch infer, JWT generate/validate.
 
 ## Now — prove the schema/constraint layer
 

@@ -109,7 +109,7 @@ concurrent single predicts. Real dynamic batching is plan.md B3.
 | POST | `/mgmt/remote/upload` | `{"local_path":"...","object_key":"..."}` | `{"status":"remote_model_uploaded"}`; JWT roles `admin`/`ops`; audited |
 | POST | `/mgmt/remote/delete` | `{"object_key":"..."}` | irreversible; `{"status":"remote_model_deleted"}`; JWT roles `admin`/`ops`; audited |
 | POST | `/mgmt/remote/cleanup` | `{"cache_dir":"/abs/path","keep":["/abs/path/file"]}` | `{"status":"cache_cleaned"}`; `cache_dir` must be absolute, normalized from filesystem root, subdirectories skipped; JWT roles `admin`/`ops`; audited |
-| POST | `/mgmt/system/reload` | — | currently returns `{"status":"reloaded"}` without performing a reload (use server `POST /reload` for the wired reload signal) |
+| POST | `/mgmt/system/reload` | — | signals the server reload channel (`{"status":"reload_triggered"}`, `429` if a reload is already pending, `503` if reload is not wired); audited |
 | GET | `/mgmt/system/config` | — | admin only when JWT enabled; returns JWT config + version info |
 
 When JWT is disabled, `/api/v1/mgmt/*` is protected only by the API key.
@@ -148,9 +148,8 @@ Application errors are JSON `{"error":"..."}`; health/metrics are plain.
 
 ## Known gaps (updated 2026-12-31)
 
-- `POST /api/v1/mgmt/system/reload` is a stub; use `POST /reload` (the CLI
-  `reload` command now targets `/reload`).
 - Persistent queue is opt-in via `queue.mode: durable` (default `realtime`,
   see `docs/persistence.md`).
 - Model load/unload handlers call the engine directly rather than going
   through `ModelManager`; the default model manager is used for `ListModels`.
+  Model load/unload and reload actions are now audit-logged.

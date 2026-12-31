@@ -103,6 +103,7 @@ type API struct {
 	modelManager  ModelManager
 	remoteManager RemoteModelManager // Added remote manager
 	pipeline      *processing.Pipeline
+	reloadCh      chan struct{}
 }
 
 // auditLog logs an audit event with the given action and details
@@ -145,6 +146,18 @@ func (a *API) SetRemoteManager(m RemoteModelManager) {
 	if m != nil {
 		a.remoteManager = m
 	}
+}
+
+// SetReloadCh connects the management reload endpoint to the server's reload
+// signal channel.
+func (a *API) SetReloadCh(ch chan struct{}) {
+	a.reloadCh = ch
+}
+
+// RecordAudit emits an API audit log entry for routes registered outside the
+// API setup (for example the legacy /reload route).
+func (a *API) RecordAudit(c *gin.Context, action string, details map[string]interface{}) {
+	a.auditLog(c, action, details)
 }
 
 // NewAPI creates a new API instance
@@ -262,6 +275,9 @@ func (a *API) LoadModel(c *gin.Context) {
 
 	// Check if model already exists (version-aware)
 	if _, err := a.engine.GetModel(req.ModelID, req.Version); err == nil {
+		a.auditLog(c, "model_load_error", map[string]interface{}{
+			"error": "already exists", "model_id": req.ModelID, "version": req.Version,
+		})
 		c.JSON(http.StatusConflict, gin.H{"error": "model with this ID and version already exists"})
 		return
 	}
@@ -275,9 +291,15 @@ func (a *API) LoadModel(c *gin.Context) {
 
 	// Use model manager with tracing
 	if err := a.engine.LoadModelWithTracing(model, a.tracer); err != nil {
+		a.auditLog(c, "model_load_error", map[string]interface{}{
+			"error": err.Error(), "model_id": req.ModelID, "version": req.Version,
+		})
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	a.auditLog(c, "model_loaded", map[string]interface{}{
+		"model_id": req.ModelID, "version": req.Version,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"model_id": req.ModelID,
@@ -463,9 +485,15 @@ func (a *API) UnloadModel(c *gin.Context) {
 		if err == model.ErrModelNotFound {
 			status = http.StatusNotFound
 		}
+		a.auditLog(c, "model_unload_error", map[string]interface{}{
+			"error": err.Error(), "model_id": modelID, "version": version,
+		})
 		c.JSON(status, ErrorResponse{Error: err.Error()})
 		return
 	}
+	a.auditLog(c, "model_unloaded", map[string]interface{}{
+		"model_id": modelID, "version": version,
+	})
 
 	c.JSON(http.StatusOK, gin.H{
 		"status":  "success",
@@ -614,9 +642,17 @@ func (a *API) ListModels(c *gin.Context) {
 
 // Reload handles configuration reload requests
 func (a *API) Reload(c *gin.Context) {
-	// In a real implementation, this would reload the configuration
-	// and update the server state accordingly
-	c.JSON(http.StatusOK, gin.H{"status": "reloaded"})
+	if a.reloadCh == nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "reload is not wired"})
+		return
+	}
+	a.auditLog(c, "system_reload_requested", nil)
+	select {
+	case a.reloadCh <- struct{}{}:
+		c.JSON(http.StatusOK, gin.H{"status": "reload_triggered"})
+	default:
+		c.JSON(http.StatusTooManyRequests, gin.H{"error": "reload already in progress"})
+	}
 }
 
 // ListRemoteModels lists all available remote models

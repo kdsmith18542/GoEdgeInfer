@@ -84,6 +84,13 @@ func newTestAPI(engine inference.Engine, workerPool *worker.WorkerPool, pipeline
 	return apiInstance
 }
 
+func newReloadTestAPI(engine inference.Engine, workerPool *worker.WorkerPool, pipeline *processing.Pipeline) (*API, chan struct{}) {
+	apiInstance := newTestAPI(engine, workerPool, pipeline)
+	ch := make(chan struct{}, 1)
+	apiInstance.SetReloadCh(ch)
+	return apiInstance, ch
+}
+
 func TestAPI_Infer_PersistentQueue(t *testing.T) {
 	_ = os.RemoveAll("./testdata/api_queue")
 	queue, err := persistence.NewPersistentQueue("./testdata/api_queue")
@@ -200,7 +207,7 @@ func TestAPI_ReloadEndpoint(t *testing.T) {
 	engine := &dummyEngine{}
 	pipeline := &processing.Pipeline{}
 	workerPool := worker.NewWorkerPool(engine, 1, nil, pipeline, nil)
-	apiInstance := newTestAPI(engine, workerPool, pipeline)
+	apiInstance, reloadCh := newReloadTestAPI(engine, workerPool, pipeline)
 	SetupRoutes(r, apiInstance, "testkey", config.JWTConfig{}, zap.NewNop())
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/mgmt/system/reload", nil)
@@ -210,6 +217,12 @@ func TestAPI_ReloadEndpoint(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d", w.Code)
 	}
+	select {
+	case <-reloadCh:
+	default:
+		t.Fatal("reload signal was not sent")
+	}
+	_ = reloadCh
 }
 
 func TestAPI_UnloadModelEndpoint(t *testing.T) {
@@ -246,12 +259,12 @@ func TestAPI_Predict_InvalidInput(t *testing.T) {
 	}
 }
 
-func TestAPI_DoubleReload(t *testing.T) {
+func TestAPI_DoubleReloadReturns429WhilePending(t *testing.T) {
 	r := gin.Default()
 	engine := &dummyEngine{}
 	pipeline := &processing.Pipeline{}
 	workerPool := worker.NewWorkerPool(engine, 1, nil, pipeline, nil)
-	apiInstance := newTestAPI(engine, workerPool, pipeline)
+	apiInstance, _ := newReloadTestAPI(engine, workerPool, pipeline)
 	SetupRoutes(r, apiInstance, "testkey", config.JWTConfig{}, zap.NewNop())
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/mgmt/system/reload", nil)
@@ -261,11 +274,25 @@ func TestAPI_DoubleReload(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d", w.Code)
 	}
-	// Second reload should also succeed (idempotent)
 	w2 := httptest.NewRecorder()
 	r.ServeHTTP(w2, req)
-	if w2.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK on second reload, got %d", w2.Code)
+	if w2.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 while reload pending, got %d", w2.Code)
+	}
+}
+
+func TestAPI_ReloadUnwired503(t *testing.T) {
+	r := gin.Default()
+	engine := &dummyEngine{}
+	workerPool := worker.NewWorkerPool(engine, 1, nil, nil, nil)
+	apiInstance := newTestAPI(engine, workerPool, nil)
+	SetupRoutes(r, apiInstance, "testkey", config.JWTConfig{}, zap.NewNop())
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/mgmt/system/reload", nil)
+	req.Header.Set("X-API-Key", "testkey")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503 when reload not wired, got %d", w.Code)
 	}
 }
 
@@ -291,7 +318,7 @@ func TestAPI_Reload_MissingAPIKey(t *testing.T) {
 	engine := &dummyEngine{}
 	pipeline := &processing.Pipeline{}
 	workerPool := worker.NewWorkerPool(engine, 1, nil, pipeline, nil)
-	apiInstance := newTestAPI(engine, workerPool, pipeline)
+	apiInstance, _ := newReloadTestAPI(engine, workerPool, pipeline)
 	SetupRoutes(r, apiInstance, "testkey", config.JWTConfig{}, zap.NewNop())
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/mgmt/system/reload", nil)

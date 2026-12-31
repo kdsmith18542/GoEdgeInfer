@@ -254,9 +254,11 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 
 	// Create API instance with all required dependencies
 	apiInstance := api.NewAPI(engine, workerPool, modelMgr, tracer, logger)
+	apiInstance.SetReloadCh(reloadCh)
 	r := gin.Default()
 	api.SetupRoutes(r, apiInstance, cfg.APIKey, cfg.JWT, logger)
 	r.POST("/reload", func(c *gin.Context) {
+		apiInstance.RecordAudit(c, "system_reload_requested", map[string]interface{}{"route": "/reload"})
 		select {
 		case reloadCh <- struct{}{}:
 			c.JSON(http.StatusOK, gin.H{"status": "reload_triggered"})

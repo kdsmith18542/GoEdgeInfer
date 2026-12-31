@@ -27,7 +27,7 @@ matching the configured issuer/audience/role/scope.
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/mgmt/system/reload` | currently returns `{"status":"reloaded"}` without reloading. The wired reload signal is the legacy `POST /reload` route (API key only) |
+| POST | `/mgmt/system/reload` | signals the wired reload channel: `200 {"status":"reload_triggered"}`, `429` if a reload is pending, `503` if unwired; audit-logged. Legacy `POST /reload` (API key only) shares the channel |
 | GET | `/mgmt/system/config` | admin role only when JWT enabled; returns JWT config and version info |
 
 ## Remote registry and cache management

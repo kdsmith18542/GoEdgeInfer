@@ -60,8 +60,9 @@ implemented.
 - Package-level `auditLog` logs `AUDIT` with `user` from `jwt_claims` and
   action/details.
 - Logs go to process output; there is no durable audit trail/database yet.
-- Remote management actions (list/upload/delete/cleanup) log audit events;
-  model load/unload and the system reload endpoint are not audited yet.
+- Remote management actions (list/upload/delete/cleanup), model
+  load/unload/error, and system reload requests (API and legacy `/reload`) log
+  audit events.
 
 ## Model integrity
 
