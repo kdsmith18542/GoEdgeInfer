@@ -16,11 +16,13 @@ execution, deterministic value-copy, and approval escalation.
 | SmolLM | `constrained_json` | Adds compact tool prompt and `response_format` JSON schema union (`tool` or `{"answer":...}`); parses/restores/validates. Best for non-native tiny models. |
 | manual `--strategy adapted_text` | `adapted_text` | Compact `TOOL_CALL {json}` prompt + tolerant parser. |
 
-Evidence (local 2-thread llama-server, 22-case eval):
-- Qwen3.5-0.8B native 21/22; forced adapted text 14/22; constrained JSON 13/22.
-- LFM3-1.7B native 22/22; adapted text 9/22.
-- SmolLM2-135M native/adapted 4/22; constrained JSON 6/22 (valid JSON fast, but
-  still too weak for general tool calling).
+Evidence (local 2-thread llama-server):
+- 22-case eval: Qwen3.5-0.8B native 21/22, forced adapted 14/22, constrained
+  JSON 13/22; LFM3-1.7B native 22/22, adapted 9/22; SmolLM2-135M
+  native/adapted 4/22, constrained 6/22.
+- 50-case eval (harder nested arrays/objects, enums, restraint, extraction):
+  Qwen3.5-0.8B native 47/50 (94%), LFM3-1.7B native 50/50 (100%), SmolLM2-135M
+  constrained 12/50 (24%, fast but still too weak for general tool calling).
 
 ## HTTP API
 
