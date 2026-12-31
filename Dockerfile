@@ -45,12 +45,18 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 
+# Install pinned protobuf generators (proto/*.pb.go is not committed)
+RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.6 \
+    && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+
 # Copy the rest of the source code
 COPY . .
 
-# Build the application binaries
+# Generate protobuf code in the clean checkout, then build binaries
+RUN go generate ./proto/
 RUN go build -o /app/goedgeinfer cmd/main.go
 RUN go build -o /app/goedgeinferctl cmd/goedgeinferctl/main.go
+RUN go build -o /app/edgegateway ./cmd/edgegateway
 
 # Stage 2: Runtime
 FROM nvidia/cuda:12.6.3-runtime-ubuntu22.04
@@ -74,6 +80,7 @@ ENV LD_LIBRARY_PATH="/opt/onnxruntime/lib:${LD_LIBRARY_PATH}"
 # Copy built binaries from builder
 COPY --from=builder /app/goedgeinfer /app/goedgeinfer
 COPY --from=builder /app/goedgeinferctl /app/goedgeinferctl
+COPY --from=builder /app/edgegateway /app/edgegateway
 
 # Copy configs directory
 COPY configs/ /app/configs/
@@ -81,9 +88,10 @@ COPY configs/ /app/configs/
 # Set working directory
 WORKDIR /app
 
-# Expose HTTP and gRPC ports
+# Expose HTTP, gRPC, and edge gateway ports
 EXPOSE 8080
 EXPOSE 50051
+EXPOSE 8090
 
 # Set NVIDIA runtime environment variables
 ENV NVIDIA_VISIBLE_DEVICES=all

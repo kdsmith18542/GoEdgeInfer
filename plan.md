@@ -13,8 +13,9 @@ trustworthy tool calls — offline, CPU-native, no billing, no cloud dependency.
 
 Footprint envelope:
 
-- **Default ultra-light (≤1 GB RSS):** Qwen3.5-0.8B Q4_K_M (~508 MiB weights),
-  SmolLM2-135M (~135–145 MiB weights).
+- **Default ultra-light (~0.5–1.2 GiB RSS measured):** Qwen3.5-0.8B Q4_K_M
+  (~508 MiB weights, ~1.0–1.2 GiB llama-server RSS), SmolLM2-135M (~135–145
+  MiB weights, ~0.5 GiB RSS).
 - **Compact (~2 GB RSS):** LFM3-1.7B Q4_K_M (~1.0 GB weights; LFM license
   $10M-revenue threshold).
 - **Experimental:** Ternary-Bonsai-2 low-bit Qwen3.5 quants.
@@ -74,8 +75,16 @@ orchestration, training foundation models.
   handler docs in `docs/gateway.md`
 - Follow-up eval raw native Qwen3.5-0.8B: 4/5; docs fact "60 second TTL" was
   dropped in favor of generic knowledge -> motivates value-copy/grounding.
-- Tests pass for `internal/schema`, `internal/gateway`, `cmd/schemaeval`,
-  `cmd/edgegateway`.
+- 30-case eval raw native Qwen3.5-0.8B: 28/30 (p95 2.74s, RSS ~1.18 GiB);
+  native-repair with tool hints: 28/30 (p95 4.44s) — repair hints did not help
+  the two no-call misses. Peak Tctl 72 °C.
+- Hygiene fixed 2026-12-31: Dockerfile installs pinned protoc plugins + runs
+  `go generate ./proto/` + builds edgegateway/expands ports (not image-tested:
+  no local Docker daemon); RSA-PSS model signature verification wired before
+  registration (dead ECDSA removed, RSA key floor 3072 bits) with tests; ORT
+  floor ≥1.27.0 still open.
+- Tests pass for `internal/schema`, `internal/gateway`, `internal/model`,
+  `internal/security`, `cmd/schemaeval`, `cmd/edgegateway`.
 
 ### 22-case eval results (2026-12-31; 2 CPU threads, ctx 2048, reasoning off)
 
@@ -176,7 +185,8 @@ honest llama-server footprint for Qwen 0.8B. Peak Tctl across all runs 74 °C.
 
 ## Existing pre-pivot hygiene items (keep/retire pragmatically)
 
-Keep CI green and security honest: Dockerfile still lacks proto codegen (fix
-if Docker path used), ORT pinned 1.22 below A5.6 1.27 floor (bump if ONNX path
-kept), dead ECDSA/verify-before-register issue in `internal/model` must be
-fixed or removed before any model-signature claims; docs must match code.
+Keep CI green and security honest: Dockerfile proto codegen/plugins fixed
+(2026-12-31; image not built locally — no Docker daemon), RSA-PSS signature
+verify-before-register wired with 3072-bit floor and dead ECDSA removed
+(2026-12-31). Still open: ORT pinned 1.22 below A5.6 1.27 floor (bump if ONNX
+path kept); docs must match code.

@@ -21,9 +21,13 @@ type ModelVerifier struct {
 	publicKey *rsa.PublicKey
 }
 
+// MinRSABits is the minimum accepted RSA public key size.
+const MinRSABits = 3072
+
 // NewModelVerifier creates a new ModelVerifier instance.
 // If enabled is false, returns a verifier that always passes (no-op).
-// If enabled is true, reads the PEM file at publicKeyPemPath and parses the RSA public key.
+// If enabled is true, reads the PEM file at publicKeyPemPath and parses the
+// RSA public key (minimum 3072 bits).
 func NewModelVerifier(enabled bool, publicKeyPemPath string) (*ModelVerifier, error) {
 	if !enabled {
 		return &ModelVerifier{enabled: false}, nil
@@ -47,6 +51,13 @@ func NewModelVerifier(enabled bool, publicKeyPemPath string) (*ModelVerifier, er
 	rsaPub, ok := pub.(*rsa.PublicKey)
 	if !ok {
 		return nil, errors.New("public key is not an RSA key")
+	}
+	if rsaPub.N == nil || rsaPub.N.BitLen() < MinRSABits {
+		bits := 0
+		if rsaPub.N != nil {
+			bits = rsaPub.N.BitLen()
+		}
+		return nil, fmt.Errorf("RSA public key too small: %d bits (minimum %d)", bits, MinRSABits)
 	}
 
 	return &ModelVerifier{

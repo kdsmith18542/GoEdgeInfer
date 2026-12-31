@@ -189,20 +189,20 @@ func TestVerifySignature_InvalidBase64(t *testing.T) {
 // and returns the private key and path to the public key PEM file.
 func generateTestKeyPair(t *testing.T) (*rsa.PrivateKey, string) {
 	t.Helper()
-	privKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	privKey, err := rsa.GenerateKey(rand.Reader, MinRSABits)
 	if err != nil {
 		t.Fatalf("failed to generate RSA key: %v", err)
 	}
+	return privKey, writePublicKeyPEM(t, &privKey.PublicKey)
+}
 
-	pubKeyBytes, err := x509.MarshalPKIXPublicKey(&privKey.PublicKey)
+func writePublicKeyPEM(t *testing.T, pub *rsa.PublicKey) string {
+	t.Helper()
+	pubKeyBytes, err := x509.MarshalPKIXPublicKey(pub)
 	if err != nil {
 		t.Fatalf("failed to marshal public key: %v", err)
 	}
-
-	pemBlock := &pem.Block{
-		Type:  "PUBLIC KEY",
-		Bytes: pubKeyBytes,
-	}
+	pemBlock := &pem.Block{Type: "PUBLIC KEY", Bytes: pubKeyBytes}
 
 	tmpDir := t.TempDir()
 	pemPath := filepath.Join(tmpDir, "public.pem")
@@ -211,12 +211,21 @@ func generateTestKeyPair(t *testing.T) (*rsa.PrivateKey, string) {
 		t.Fatalf("failed to create PEM file: %v", err)
 	}
 	defer pemFile.Close()
-
 	if err := pem.Encode(pemFile, pemBlock); err != nil {
 		t.Fatalf("failed to encode PEM: %v", err)
 	}
+	return pemPath
+}
 
-	return privKey, pemPath
+func TestNewModelVerifier_RejectsSmallKey(t *testing.T) {
+	small, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pemPath := writePublicKeyPEM(t, &small.PublicKey)
+	if _, err := NewModelVerifier(true, pemPath); err == nil {
+		t.Fatal("expected 2048-bit key to be rejected")
+	}
 }
 
 // writeTestPublicKey generates a key pair and writes only the public key PEM, returning its path.

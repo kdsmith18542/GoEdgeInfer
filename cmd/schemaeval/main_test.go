@@ -28,7 +28,7 @@ func TestLoadCasesSample(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) < 20 {
+	if len(cases) < 30 {
 		t.Fatalf("expected expanded sample cases, got %d", len(cases))
 	}
 }

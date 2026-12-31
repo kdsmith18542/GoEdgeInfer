@@ -78,8 +78,9 @@ Qwen 21/22, LFM3 22/22; Smol constrained 6/22.
 
 - `internal/inference`: ONNX Runtime (session pool, dtypes, multi-input),
   TFLite cgo/mock.
-- `internal/model`: version registry/SHA256/S3 download (signature verification
-  is not wired; do not claim it).
+- `internal/model`: version registry/SHA256/S3 download; RSA-PSS SHA-256 model
+  signature verification wired before registration when enabled (public key
+  ≥3072 bits, base64 `<path>.sig`).
 - `internal/api`, `internal/grpcapi`, `internal/worker`:
   HTTP `/api/v1` + gRPC server, worker pool, always-on BadgerDB queue.
 - `internal/middleware`: API key, optional JWT/role checks, process-wide rate
@@ -93,11 +94,12 @@ are removed.
 
 - No secrets in repo (see `SECURITY.md`); historical dummy TLS fixtures were
   synthetic placeholders, never usable.
-- Model signature verification in `internal/model/model.go` is dead/unsafe
-  (register-before-verify; RSA-PSS verifier in `internal/security` unwired) —
-  fix or remove before making signature claims.
+- Model signature verification is wired (RSA-PSS ≥3072-bit key, verify before
+  register, failed models not retrievable; dead ECDSA removed).
 - ORT currently pinned 1.22.0 below old A5.6 floor ≥1.27.0; bump if keeping
-  ONNX path. Dockerfile proto codegen still needs repair if Docker used.
+  ONNX path. Dockerfile now installs pinned protoc Go plugins and runs
+  `go generate ./proto/` (and builds `edgegateway`); no Docker daemon was
+  available locally to execute an image build.
 - Tool calls must be validated before dispatch; no arbitrary shell/tool
   execution by default; consequential actions require allowlist/escalation.
 

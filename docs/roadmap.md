@@ -36,6 +36,9 @@
     104-tool Qwen catalog smoke 5/5 correct at top-8 selection.
   - Low-RSS Qwen check (ctx1024/cache0): 21/22, RSS 0.96→1.13 GiB; honest
     footprint ~1.1–1.2 GiB for Qwen 0.8B, Smol ~0.5 GiB.
+  - 30-case eval Qwen raw 28/30 (p95 2.74s); native-repair with tool hints
+    28/30 (p95 4.44s, no gain). Dockerfile codegen/plugins fixed; RSA-PSS model
+    verification wired before register (floor 3072, dead ECDSA removed).
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
     LFM3-1.7B compact (~2 GB).
 
@@ -62,8 +65,8 @@
   validation errors, human escalation for consequential actions.
 - Reproducible benchmark report + model/license notes; optional ONNX/TFLite
   small-model structured-output path.
-- Fix pre-pivot hygiene if paths kept: dead signature verifier, ORT floor,
-  Dockerfile proto codegen.
+- Fix remaining pre-pivot hygiene if paths kept: ORT floor ≥1.27.0, Docker
+  image build verification on a host with Docker daemon.
 
 ## Later — only if evidence shows a gap
 

@@ -472,7 +472,7 @@ func (g *Gateway) nativeStrategy(req ChatRequest, tools []schema.Tool) (*ChatRes
 		}
 		messages = append(messages,
 			Message{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls},
-			Message{Role: "user", Content: repairText(StrategyNative, lastErr)},
+			Message{Role: "user", Content: repairText(StrategyNative, lastErr, schema.ToolHints(tools))},
 		)
 	}
 	return nil, "", fmt.Errorf("tool call failed validation after repair: %s", lastErr)
@@ -503,7 +503,7 @@ func (g *Gateway) constrainedStrategy(req ChatRequest, ad *schema.Adaptation) (*
 		}
 		messages = append(messages,
 			Message{Role: "assistant", Content: choice.Message.Content},
-			Message{Role: "user", Content: repairText(StrategyConstrainedJSON, lastErr)},
+			Message{Role: "user", Content: repairText(StrategyConstrainedJSON, lastErr, ad.ToolHints())},
 		)
 	}
 	return nil, "", fmt.Errorf("constrained output failed validation after repair: %s", lastErr)
@@ -549,7 +549,7 @@ func (g *Gateway) adaptedTextStrategy(req ChatRequest, ad *schema.Adaptation) (*
 		}
 		messages = append(messages,
 			Message{Role: "assistant", Content: choice.Message.Content},
-			Message{Role: "user", Content: repairText(StrategyAdaptedText, lastErr)},
+			Message{Role: "user", Content: repairText(StrategyAdaptedText, lastErr, ad.ToolHints())},
 		)
 	}
 	return nil, "", fmt.Errorf("adapted output failed validation after repair: %s", lastErr)
@@ -635,7 +635,7 @@ func withSystemPrompt(messages []Message, protocol string) []Message {
 	return out
 }
 
-func repairText(strategy Strategy, reason string) string {
+func repairText(strategy Strategy, reason, hints string) string {
 	format := "Return one corrected TOOL_CALL JSON line using only the provided tools and arguments, or answer normally if no tool is needed."
 	switch strategy {
 	case StrategyConstrainedJSON:
@@ -643,7 +643,11 @@ func repairText(strategy Strategy, reason string) string {
 	case StrategyNative:
 		format = "Use the provided native tool interface to call one valid tool, or answer directly if no tool is needed."
 	}
-	return "Your previous response was not accepted: " + reason + ". Fix it. " + format
+	msg := "Your previous response was not accepted: " + reason + ". Fix it. " + format
+	if hints != "" {
+		msg += " Allowed tools: " + hints + "."
+	}
+	return msg
 }
 
 func firstNonEmpty(vals ...string) string {

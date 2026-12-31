@@ -40,7 +40,7 @@ All paths are under `/api/v1` and require the API key.
 | Method | Path | Body | Notes |
 |---|---|---|---|
 | GET | `/models` | — | `{"models":[...]}` — see known gap below |
-| POST | `/models` | `{"model_id":"id","model_path":"/path","version":"optional"}` | loads via the engine; `model_path` may be `s3://bucket/key` (download support is in `ModelManager`, but the default ONNX load path calls `LoadModelWithTracing` directly). Returns `200 {"model_id","version","status":"model_loaded"}`, `409` if already loaded, `500` on load error |
+| POST | `/models` | `{"model_id":"id","model_path":"/path","version":"optional"}` | loads via the engine; `model_path` may be `s3://bucket/key` (download support is in `ModelManager`, but the default ONNX load path calls `LoadModelWithTracing` directly). SHA256 recorded; when `signature_verification.enabled`, requires `<path>.sig` (base64 RSA-PSS) and RSA key ≥3072 bits, verified before registration. Returns `200 {"model_id","version","status":"model_loaded"}`, `409` if already loaded, `500` on load/verification error |
 | GET | `/models/:model_id` | — | model info; `404` if not found |
 | DELETE | `/models/:model_id` | — | unload; `200 {"status":"success","message":"model <id> unloaded successfully"}`, `404` if not found |
 | GET | `/models/:model_id/versions/:version` | — | version-specific model info |
@@ -149,7 +149,5 @@ Application errors are JSON `{"error":"..."}`; health/metrics are plain.
   `UnloadModel` ignores the `:version` path parameter and unloads the
   unversioned key.
 - `POST /api/v1/mgmt/system/reload` is a stub; see `POST /reload`.
-- Model signature verification is not wired in production; see `SECURITY.md`
-  and plan.md A5.2.
 - The persistent queue is always on (see `docs/persistence.md`); the
   documented `queue.mode` flag does not exist in code yet.

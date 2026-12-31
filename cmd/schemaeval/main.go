@@ -354,6 +354,10 @@ func runCase(client *http.Client, server, model, mode string, mi modeInfo, maxTo
 			break
 		}
 		reason := firstNonEmpty(validateErr, parseErr, "response was not accepted")
+		hints := ad.ToolHints()
+		if mi.raw {
+			hints = schema.ToolHints(tools)
+		}
 		assistantText := choice.Message.Content
 		if assistantText == "" && len(choice.Message.ToolCalls) > 0 {
 			b, _ := json.Marshal(choice.Message.ToolCalls)
@@ -361,7 +365,7 @@ func runCase(client *http.Client, server, model, mode string, mi modeInfo, maxTo
 		}
 		messages = append(messages,
 			chatMessage{Role: "assistant", Content: assistantText},
-			chatMessage{Role: "user", Content: repairPrompt(mi, reason)},
+			chatMessage{Role: "user", Content: repairPrompt(mi, reason, hints)},
 		)
 	}
 	res.LatencyMS = totalMS
@@ -459,14 +463,18 @@ func scoreChoice(mi modeInfo, ad *schema.Adaptation, tools []schema.Tool, expect
 	return true, tool, args, "", ""
 }
 
-func repairPrompt(mi modeInfo, reason string) string {
+func repairPrompt(mi modeInfo, reason, hints string) string {
 	format := "Return one corrected call on a single TOOL_CALL line using only the provided tool and argument names, or answer normally with no tool call if none is needed."
 	if mi.constrained {
 		format = "Return only one corrected JSON object: a tool call {\"name\":\"...\",\"arguments\":{...}} or {\"answer\":\"...\"} if no tool is needed."
 	} else if mi.native {
 		format = "Use the provided native tool interface to call one valid tool, or answer directly without a tool call if none is needed."
 	}
-	return "Your previous response was not accepted: " + reason + ". Re-read the tools and the user request. " + format
+	msg := "Your previous response was not accepted: " + reason + ". Re-read the tools and the user request. " + format
+	if hints != "" {
+		msg += " Allowed tools: " + hints + "."
+	}
+	return msg
 }
 
 func toAdaptedOpenAITools(ad *schema.Adaptation) []map[string]any {
