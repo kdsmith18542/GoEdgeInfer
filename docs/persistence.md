@@ -12,8 +12,10 @@
   `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`) and passes it to
   `worker.NewWorkerPool`.
 - `WorkerPool.Submit` enqueues every task to BadgerDB before dispatching to
-  the in-memory channel. There is no `queue.mode` field in
-  `internal/config` and no flag to disable disk writes on the hot path.
+  the in-memory channel. If the enqueue fails, the error is logged and returned
+  immediately on the task's error channel without dispatching/executing the
+  task. There is no `queue.mode` field in `internal/config` and no flag to
+  disable disk writes on the hot path.
 - Startup calls `RecoverFromPersistentQueue`, which dequeues items and
   re-submits them (currently dropping the stored version).
 - `queueDepth` metric: `goedgeinfer_queue_depth` gauge is set from

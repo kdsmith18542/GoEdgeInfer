@@ -117,3 +117,27 @@ func TestWorkerPool_StatsAndUpdatePipeline(t *testing.T) {
 	pool.UpdatePipeline(nil) // just ensure it doesn't panic
 	pool.Shutdown()
 }
+
+func TestWorkerPool_PersistentQueueEnqueueError(t *testing.T) {
+	queue, err := persistence.NewPersistentQueue(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.Close(); err != nil {
+		t.Fatal(err)
+	}
+	pool := NewWorkerPool(&mockEngine{}, 1, queue, nil, nil)
+	defer pool.Shutdown()
+	resultCh, errCh := pool.Submit("model1", "", "input")
+	select {
+	case err := <-errCh:
+		if err == nil {
+			t.Fatal("expected persistent queue error")
+		}
+	default:
+		t.Fatal("expected immediate error on failed enqueue")
+	}
+	if _, ok := <-resultCh; ok {
+		t.Fatal("result channel should be closed with no result on enqueue failure")
+	}
+}
