@@ -138,8 +138,9 @@ go run ./cmd/edgegateway \
   message, camelCase-aware tokens, word-boundary full-name matching so short
   names like `ls` do not boost on substrings of ordinary words) and send at
   most N tools upstream. Response header `X-GoEdgeInfer-Tools-Selected: N/M`
-  reports filtering. 104-tool Qwen smoke with `--max-tools 8` passed all 5
-  catalog cases after the retrieval hardening.
+  reports filtering. 104-tool and 304-tool Qwen smokes with `--max-tools 8`
+  each passed all 5 catalog cases (304-tool: p95 2.63s, RSS peak 1125 MiB,
+  64 °C).
 
 ### Grounding verification (opt-in)
 

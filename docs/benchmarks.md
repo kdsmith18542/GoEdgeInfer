@@ -83,6 +83,9 @@ slower.
   p95 2.73 s, RSS peak 1124 MiB, 68→61 °C across runs. Retrieval hardening
   later fixed word-boundary full-name matching and camelCase tokens; re-run
   remained 5/5.
+- 304-tool catalog (`--extra-tools 280`, 304 tools in target cases / 303 in
+  no-call case) via the same gateway `--max-tools 8`: **5/5**, p95 2.63 s,
+  RSS peak 1125 MiB, 64 °C. Selection/args validation errors 0.
 
 ## Gateway feature validation (not latency benchmarks)
 
