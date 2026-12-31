@@ -5,6 +5,7 @@ Each line contains ~25 distractor/relevant tools; one target tool or no-call.
 Run from repo root:
   python3 scripts/gen_catalog_eval.py > scripts/schema_eval_cases_catalog.jsonl
 """
+import argparse
 import json
 import sys
 
@@ -103,9 +104,21 @@ NO_CALL = {
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--extra-tools", type=int, default=0,
+                    help="add N synthetic distractor tools (for large-catalog tests)")
+    args = ap.parse_args()
+    distractors = list(DISTRACTORS)
+    for i in range(args.extra_tools):
+        distractors.append(tool(
+            f"catalog_helper_{i:03d}",
+            "General miscellaneous helper operation for unrelated everyday tasks.",
+            {"value": p("string")},
+            [],
+        ))
     out = []
     for target_tool, case in TARGETS:
-        tools = DISTRACTORS + [target_tool]
+        tools = distractors + [target_tool]
         out.append({
             "id": case["id"],
             "prompt": case["prompt"],
@@ -116,7 +129,7 @@ def main():
     out.append({
         "id": NO_CALL["id"],
         "prompt": NO_CALL["prompt"],
-        "tools": DISTRACTORS,
+        "tools": distractors,
         "expect": NO_CALL["expect"],
         "max_tokens": 120,
     })

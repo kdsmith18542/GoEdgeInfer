@@ -35,7 +35,9 @@ no metering, no cloud dependency, no telemetry.
    repair feedback (non-streaming). Optional allowlisted server-side tool loop
    (`--execute-tools --builtin-tools echo,get_time --max-tool-rounds 3`) with
    explicit handler registration; unregistered tools are never executed and
-   are returned to the client as validated tool calls.
+   are returned to the client as validated tool calls. Large catalogs can be
+   filtered with `--max-tools N` (lexical tool retrieval; 104-tool smoke 5/5
+   at top-8).
 
 22-case eval results (2 CPU threads, Qwen3.5-0.8B Q4_K_M / SmolLM2-135M,
 thermal guard 78 °C, peak 73 °C):

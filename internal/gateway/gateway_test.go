@@ -457,6 +457,75 @@ func TestConstrainedToolLoop(t *testing.T) {
 	}
 }
 
+func TestToolSelectionBoundsUpstreamCatalog(t *testing.T) {
+	var rawTools []map[string]any
+	for i := 0; i < 100; i++ {
+		name := fmt.Sprintf("utility_tool_%03d", i)
+		rawTools = append(rawTools, map[string]any{
+			"type": "function",
+			"function": map[string]any{
+				"name":        name,
+				"description": "Miscellaneous helper operation for general tasks.",
+				"parameters": map[string]any{
+					"type":       "object",
+					"properties": map[string]any{"input": map[string]any{"type": "string"}},
+				},
+			},
+		})
+	}
+	rawTools = append(rawTools, map[string]any{
+		"type": "function",
+		"function": map[string]any{
+			"name":        "lookup_invoice",
+			"description": "Look up an invoice by invoice ID.",
+			"parameters": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"invoice_id": map[string]any{"type": "string"}},
+				"required":   []string{"invoice_id"},
+			},
+		},
+	})
+	toolsJSON, _ := json.Marshal(rawTools)
+	var upstreamReq ChatRequest
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &upstreamReq)
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("", map[string]any{
+			"id":       "call_inv",
+			"type":     "function",
+			"function": map[string]any{"name": "lookup_invoice", "arguments": `{"invoice_id":"INV-2048"}`},
+		}))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	gw.MaxTools = 5
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Look up invoice INV-2048."}],"tools":` + string(toolsJSON) + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Tools-Selected") != "5/101" {
+		t.Fatalf("tools-selected header=%q", rr.Header().Get("X-GoEdgeInfer-Tools-Selected"))
+	}
+	var gotTools []map[string]any
+	if err := json.Unmarshal(upstreamReq.Tools, &gotTools); err != nil {
+		t.Fatalf("parse upstream tools: %v", err)
+	}
+	if len(gotTools) != 5 {
+		t.Fatalf("upstream got %d tools, want 5", len(gotTools))
+	}
+	found := false
+	for _, raw := range gotTools {
+		b, _ := json.Marshal(raw)
+		if strings.Contains(string(b), "lookup_invoice") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("lookup_invoice not among selected tools: %+v", gotTools)
+	}
+}
+
 func TestRegisterBuiltinUnknown(t *testing.T) {
 	gw, _ := NewGateway("http://127.0.0.1:1", "", "native", 0)
 	if err := gw.RegisterBuiltinTools("definitely_not_a_tool"); err == nil {
