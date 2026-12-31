@@ -32,6 +32,8 @@
   - Added `DirectResponse` verbatim value-copy, `RequireApproval` /
     `--approval-tools` escalation, `docs/gateway.md`, and 5-case multi-turn
     follow-up eval (Qwen native 4/5; missed a tool-supplied 60s TTL fact).
+  - Added `schema.SelectTools` + gateway `--max-tools` lexical retrieval;
+    104-tool Qwen catalog smoke 5/5 correct at top-8 selection.
   - Low-RSS Qwen check (ctx1024/cache0): 21/22, RSS 0.96→1.13 GiB; honest
     footprint ~1.1–1.2 GiB for Qwen 0.8B, Smol ~0.5 GiB.
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
@@ -42,8 +44,9 @@
 - **Grounding for tool facts:** enforce/verify tool-supplied facts in final
   answers (or default to DirectResponse for fact-bearing tools); docs failure
   showed 0.8B can ignore tool details.
-- Expand eval to 30–100 cases incl. catalog scale/retrieval (100+ tools,
-  overflow) and harder nested arrays.
+- Expand eval to 30–100 cases incl. harder nested arrays and large-catalog
+  retrieval evaluation (100+ tool generation/eval now supported via
+  `--extra-tools` + `--max-tools`; dogfood Qwen native through gateway).
 - Improve repair strategy (constrained retry/stronger feedback); current
   repair loop did not materially help.
 - Optional streaming for final answers.

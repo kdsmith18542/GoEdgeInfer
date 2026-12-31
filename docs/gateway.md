@@ -57,6 +57,11 @@ go run ./cmd/edgegateway \
 - `--approval-tools` / `Gateway.RequireApproval`: named tools are never
   auto-executed; the tool call is returned to the caller with
   `X-GoEdgeInfer-Approval-Required` for human confirmation.
+- `--max-tools N` / `Gateway.MaxTools`: for large catalogs, deterministically
+  rank tools lexically (name/description/argument/enum match to last user
+  message) and send at most N tools upstream. Response header
+  `X-GoEdgeInfer-Tools-Selected: N/M` reports filtering. 104-tool Qwen smoke
+  with `--max-tools 8` passed all 5 catalog cases.
 
 ### Deterministic value-copy (`DirectResponse`)
 

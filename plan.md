@@ -69,7 +69,9 @@ orchestration, training foundation models.
   + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases),
   `scripts/schema_eval_cases_followup.jsonl` (5 multi-turn tool-result cases)
 - Gateway policy: `DirectResponse` verbatim value-copy, `RequireApproval` /
-  `--approval-tools` escalation header, custom handler docs in `docs/gateway.md`
+  `--approval-tools` escalation header, `MaxTools`/`--max-tools` lexical tool
+  retrieval for large catalogs (104-tool Qwen smoke 5/5 at top-8), custom
+  handler docs in `docs/gateway.md`
 - Follow-up eval raw native Qwen3.5-0.8B: 4/5; docs fact "60 second TTL" was
   dropped in favor of generic knowledge -> motivates value-copy/grounding.
 - Tests pass for `internal/schema`, `internal/gateway`, `cmd/schemaeval`,

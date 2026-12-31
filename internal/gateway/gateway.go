@@ -105,6 +105,9 @@ type Gateway struct {
 	// any unregistered call is returned to the client untouched.
 	ExecuteTools  bool
 	MaxToolRounds int
+	// MaxTools > 0 selects at most that many tools lexically relevant to the
+	// last user message before calling upstream (for large tool catalogs).
+	MaxTools int
 
 	handlersMu sync.RWMutex
 	handlers   map[string]ToolHandler
@@ -181,6 +184,16 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		g.proxyRaw(w, body)
 		return
 	}
+	totalTools := len(tools)
+	if g.MaxTools > 0 && len(tools) > g.MaxTools {
+		tools = schema.SelectTools(tools, lastUserText(req.Messages), g.MaxTools)
+		selectedJSON, err := openAIToolsJSON(tools)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		req.Tools = selectedJSON
+	}
 	strategy := g.Strategy
 	if strategy == "" {
 		model := req.Model
@@ -223,7 +236,41 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	if len(approvals) > 0 {
 		w.Header().Set("X-GoEdgeInfer-Approval-Required", strings.Join(approvals, ","))
 	}
+	if len(tools) < totalTools {
+		w.Header().Set("X-GoEdgeInfer-Tools-Selected", fmt.Sprintf("%d/%d", len(tools), totalTools))
+	}
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func openAIToolsJSON(tools []schema.Tool) (json.RawMessage, error) {
+	out := make([]map[string]any, 0, len(tools))
+	for _, t := range tools {
+		fn := map[string]any{"name": t.Name, "parameters": map[string]any(t.Parameters)}
+		if t.Description != "" {
+			fn["description"] = t.Description
+		}
+		out = append(out, map[string]any{"type": "function", "function": fn})
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func lastUserText(messages []Message) string {
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if !strings.EqualFold(m.Role, "user") {
+			continue
+		}
+		if s, ok := m.Content.(string); ok {
+			return s
+		}
+		b, _ := json.Marshal(m.Content)
+		return string(b)
+	}
+	return ""
 }
 
 // runToolLoop executes allowlisted tools and asks the model again, up to
