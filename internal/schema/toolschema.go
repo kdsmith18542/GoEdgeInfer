@@ -370,6 +370,58 @@ func stringSliceToAny(in []string) []any {
 	return out
 }
 
+// StructuredResponseFormat builds an OpenAI response_format json_schema union:
+// either an adapted tool call {"name":...,"arguments":...} or {"answer":...}.
+func StructuredResponseFormat(a *Adaptation) map[string]any {
+	branches := make([]any, 0, len(a.Tools)+1)
+	for _, t := range a.Tools {
+		branches = append(branches, map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"name":      map[string]any{"type": "string", "enum": []any{t.Name}},
+				"arguments": map[string]any(t.Parameters),
+			},
+			"required":             []any{"name", "arguments"},
+			"additionalProperties": false,
+		})
+	}
+	branches = append(branches, map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"answer": map[string]any{"type": "string"},
+		},
+		"required":             []any{"answer"},
+		"additionalProperties": false,
+	})
+	return map[string]any{
+		"type": "json_schema",
+		"json_schema": map[string]any{
+			"name":   "goedgeinfer_tool_or_answer",
+			"strict": true,
+			"schema": map[string]any{"anyOf": branches},
+		},
+	}
+}
+
+// ParseJSONAnswer extracts the answer string from a constrained {"answer":...}
+// response. It returns false if the text is not such an object.
+func ParseJSONAnswer(text string) (string, bool) {
+	raw := []byte(strings.TrimSpace(text))
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return "", false
+	}
+	a, ok := obj["answer"]
+	if !ok {
+		return "", false
+	}
+	var s string
+	if err := json.Unmarshal(a, &s); err != nil {
+		return "", false
+	}
+	return s, true
+}
+
 func cloneValue(v any) any {
 	switch x := v.(type) {
 	case map[string]any:

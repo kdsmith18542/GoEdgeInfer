@@ -19,23 +19,30 @@
     `native-adapted`, `native-adapted-repair`, `adapted`, `constrained`,
     `repair`, `constrained-repair`).
   - Results: Qwen3.5-0.8B raw native 21/22 vs adapted text 14/22 vs
-    constrained JSON 13/22 vs native-adapted 20/22; SmolLM2-135M constrained
-    JSON 6/22 (p95 547ms) vs adapted 4/22. Peak Tctl 73 °C under 78 °C guard.
+    constrained JSON 13/22 vs native-adapted 20/22; LFM3-1.7B raw native
+    22/22 vs adapted 9/22; SmolLM2-135M constrained JSON 6/22 (p95 547ms) vs
+    adapted 4/22. 25-tool catalog Qwen raw/native-adapted 5/5, adapted 3/5,
+    constrained 2/5. Peak Tctl 74 °C under 78 °C guard.
+  - RSS measured: Qwen 0.8B ~1.0→1.18 GiB, Smol 135M ~0.46→0.53 GiB, LFM3
+    ~1.86→1.97 GiB (llama-server, ctx 2048/4096, cache 64MiB).
+  - Added `cmd/edgegateway` + `internal/gateway` model-aware proxy (native vs
+    constrained JSON, schema validation, repair, non-streaming).
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
     LFM3-1.7B compact (~2 GB).
 
 ## Now — prove the schema/constraint layer
 
-- Build model-aware protocol selection: native tools for Qwen/LFM3/Gemma/
-  Granite; constrained JSON for non-native models; selective schema
-  compaction only when measured helpful (large tool catalogs/non-native).
-- Expand eval to 30–100 cases incl. tool catalog scale/retrieval (20–100 tools),
-  multi-turn tool-result follow-up, harder nested arrays, no-call restraint.
+- **Tool execution/agent loop in gateway:** allowlisted safe tool dispatch,
+  multi-turn tool-result follow-up, deterministic value copy/concierge
+  fallback, human escalation for consequential actions; optional streaming.
+- Expand eval to 30–100 cases incl. catalog scale/retrieval (100+ tools,
+  overflow), multi-turn tool-result follow-up, harder nested arrays.
+- Lower RSS on Qwen 0.8B: test ctx 1024 + cache-ram 0 to get under ~1 GiB;
+  document footprint presets.
 - Improve repair strategy (constrained retry/stronger feedback); current
   repair loop did not materially help.
-- Measure peak RSS/latency across Qwen3.5-0.8B, SmolLM2-135M, LFM3-1.7B on
-  cheap CPU with capped context and ≤80 °C local thermal guard.
-- Test LFM3-1.7B compact tier (~2 GB, LFM license) as next model.
+- Schema compaction/retrieval only if proven on larger catalogs or non-native
+  models; current 25-tool catalog showed no gain.
 - Simplify/retire old metered/SaaS language and verify docs match code.
 
 ## Next — usable FOSS edge tool gateway

@@ -1,0 +1,491 @@
+package gateway
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/kdsmith18542/GoEdgeInfer/internal/schema"
+)
+
+// Message is an OpenAI-style chat message.
+type Message struct {
+	Role       string     `json:"role"`
+	Content    any        `json:"content,omitempty"`
+	Name       string     `json:"name,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`
+}
+
+// ToolCall is an OpenAI-style tool call.
+type ToolCall struct {
+	ID       string       `json:"id"`
+	Type     string       `json:"type"`
+	Function FunctionCall `json:"function"`
+}
+
+// FunctionCall is the function name and JSON-encoded arguments.
+type FunctionCall struct {
+	Name      string `json:"name"`
+	Arguments string `json:"arguments"`
+}
+
+// ChatRequest is the OpenAI-compatible request subset the gateway handles.
+type ChatRequest struct {
+	Model          string          `json:"model,omitempty"`
+	Messages       []Message       `json:"messages"`
+	Temperature    *float64        `json:"temperature,omitempty"`
+	MaxTokens      int             `json:"max_tokens,omitempty"`
+	Tools          json.RawMessage `json:"tools,omitempty"`
+	ToolChoice     any             `json:"tool_choice,omitempty"`
+	ResponseFormat any             `json:"response_format,omitempty"`
+	Stream         bool            `json:"stream,omitempty"`
+}
+
+// ChatResponse is the normalized OpenAI-compatible response.
+type ChatResponse struct {
+	ID      string           `json:"id"`
+	Object  string           `json:"object"`
+	Created int64            `json:"created"`
+	Model   string           `json:"model"`
+	Choices []ResponseChoice `json:"choices"`
+	Usage   any              `json:"usage,omitempty"`
+}
+
+// ResponseChoice is one completion choice.
+type ResponseChoice struct {
+	Index        int             `json:"index"`
+	Message      ResponseMessage `json:"message"`
+	FinishReason string          `json:"finish_reason"`
+}
+
+// ResponseMessage is the assistant message.
+type ResponseMessage struct {
+	Role      string     `json:"role"`
+	Content   string     `json:"content"`
+	ToolCalls []ToolCall `json:"tool_calls,omitempty"`
+}
+
+type upstreamChoice struct {
+	Index   int `json:"index"`
+	Message struct {
+		Role      string     `json:"role"`
+		Content   string     `json:"content"`
+		ToolCalls []ToolCall `json:"tool_calls"`
+	} `json:"message"`
+	FinishReason string `json:"finish_reason"`
+}
+
+type upstreamResponse struct {
+	ID      string           `json:"id"`
+	Model   string           `json:"model"`
+	Choices []upstreamChoice `json:"choices"`
+	Usage   any              `json:"usage,omitempty"`
+	Error   *struct {
+		Message string `json:"message"`
+	} `json:"error,omitempty"`
+}
+
+// Gateway is a model-aware edge tool-calling proxy.
+type Gateway struct {
+	Upstream       string
+	DefaultModel   string
+	Strategy       Strategy // empty = auto-select by model
+	RepairAttempts int      // retries after first invalid/missing call
+	Client         *http.Client
+}
+
+// NewGateway validates flags and constructs a Gateway.
+func NewGateway(upstream, defaultModel, strategy string, repairAttempts int) (*Gateway, error) {
+	if strings.TrimSpace(upstream) == "" {
+		return nil, fmt.Errorf("upstream URL is required")
+	}
+	st, auto, err := ParseStrategy(strategy)
+	if err != nil {
+		return nil, err
+	}
+	if repairAttempts < 0 {
+		repairAttempts = 0
+	}
+	return &Gateway{
+		Upstream:     strings.TrimRight(upstream, "/"),
+		DefaultModel: defaultModel,
+		Strategy: func() Strategy {
+			if auto {
+				return ""
+			}
+			return st
+		}(),
+		RepairAttempts: repairAttempts,
+		Client:         &http.Client{Timeout: 120 * time.Second},
+	}, nil
+}
+
+// Handler returns the HTTP routes.
+func (g *Gateway) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	})
+	mux.HandleFunc("/v1/chat/completions", g.handleChat)
+	return mux
+}
+
+func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "failed to read body")
+		return
+	}
+	var req ChatRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON request")
+		return
+	}
+	if req.Stream {
+		writeError(w, http.StatusBadRequest, "streaming is not supported by this gateway")
+		return
+	}
+	if len(bytes.TrimSpace(req.Tools)) == 0 || string(bytes.TrimSpace(req.Tools)) == "null" {
+		g.proxyRaw(w, body)
+		return
+	}
+	tools, err := schema.ParseTools(req.Tools)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if len(tools) == 0 {
+		g.proxyRaw(w, body)
+		return
+	}
+	strategy := g.Strategy
+	if strategy == "" {
+		model := req.Model
+		if (model == "" || strings.EqualFold(model, "local")) && g.DefaultModel != "" {
+			model = g.DefaultModel
+		}
+		strategy = SelectStrategy(model)
+	}
+	ad := schema.AdaptTools(tools, schema.AdaptOptions{MaxDescriptionChars: 110, MaxNameLen: 32})
+	var resp *ChatResponse
+	var callMeta string
+	switch strategy {
+	case StrategyNative:
+		resp, callMeta, err = g.nativeStrategy(req, tools)
+	case StrategyConstrainedJSON:
+		resp, callMeta, err = g.constrainedStrategy(req, ad)
+	case StrategyAdaptedText:
+		resp, callMeta, err = g.adaptedTextStrategy(req, ad)
+	default:
+		writeError(w, http.StatusInternalServerError, "unknown strategy")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("X-GoEdgeInfer-Strategy", string(strategy))
+	if callMeta != "" {
+		w.Header().Set("X-GoEdgeInfer-Validation", callMeta)
+	}
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (g *Gateway) proxyRaw(w http.ResponseWriter, body []byte) {
+	req, err := http.NewRequest(http.MethodPost, g.Upstream+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := g.Client.Do(req)
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if ct := resp.Header.Get("Content-Type"); ct != "" {
+		w.Header().Set("Content-Type", ct)
+	} else {
+		w.Header().Set("Content-Type", "application/json")
+	}
+	w.WriteHeader(resp.StatusCode)
+	_, _ = w.Write(raw)
+}
+
+func (g *Gateway) callUpstream(req ChatRequest) (*upstreamResponse, error) {
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequest(http.MethodPost, g.Upstream+"/v1/chat/completions", bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := g.Client.Do(httpReq)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("upstream HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+	var out upstreamResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("upstream invalid JSON: %w", err)
+	}
+	if out.Error != nil && out.Error.Message != "" {
+		return nil, fmt.Errorf("upstream error: %s", out.Error.Message)
+	}
+	if len(out.Choices) == 0 {
+		return nil, fmt.Errorf("upstream returned no choices")
+	}
+	return &out, nil
+}
+
+func (g *Gateway) nativeStrategy(req ChatRequest, tools []schema.Tool) (*ChatResponse, string, error) {
+	messages := append([]Message(nil), req.Messages...)
+	var lastErr string
+	for attempt := 0; attempt <= g.RepairAttempts; attempt++ {
+		upReq := req
+		upReq.Messages = messages
+		upReq.Stream = false
+		out, err := g.callUpstream(upReq)
+		if err != nil {
+			return nil, "", err
+		}
+		choice := out.Choices[0]
+		calls := make([]schema.ToolCall, 0, len(choice.Message.ToolCalls))
+		var parseErr string
+		for _, tc := range choice.Message.ToolCalls {
+			args := map[string]any{}
+			if strings.TrimSpace(tc.Function.Arguments) != "" {
+				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
+					parseErr = "invalid native tool arguments: " + err.Error()
+					break
+				}
+			}
+			calls = append(calls, schema.ToolCall{Name: tc.Function.Name, Arguments: args})
+		}
+		if parseErr == "" {
+			for _, call := range calls {
+				if err := schema.ValidateCallAgainstTools(tools, call); err != nil {
+					parseErr = err.Error()
+					break
+				}
+			}
+		}
+		if parseErr == "" {
+			return normalizeNativeResponse(out, choice), "valid", nil
+		}
+		lastErr = parseErr
+		if attempt == g.RepairAttempts {
+			break
+		}
+		messages = append(messages,
+			Message{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls},
+			Message{Role: "user", Content: repairText(StrategyNative, lastErr)},
+		)
+	}
+	return nil, "", fmt.Errorf("tool call failed validation after repair: %s", lastErr)
+}
+
+func (g *Gateway) constrainedStrategy(req ChatRequest, ad *schema.Adaptation) (*ChatResponse, string, error) {
+	messages := withSystemPrompt(req.Messages, ad.SystemPromptJSON())
+	var lastErr string
+	for attempt := 0; attempt <= g.RepairAttempts; attempt++ {
+		upReq := req
+		upReq.Messages = messages
+		upReq.Stream = false
+		upReq.Tools = nil
+		upReq.ToolChoice = nil
+		upReq.ResponseFormat = schema.StructuredResponseFormat(ad)
+		out, err := g.callUpstream(upReq)
+		if err != nil {
+			return nil, "", err
+		}
+		choice := out.Choices[0]
+		resp, err := responseFromConstrained(choice, ad, out)
+		if err == nil {
+			return resp, "valid", nil
+		}
+		lastErr = err.Error()
+		if attempt == g.RepairAttempts {
+			break
+		}
+		messages = append(messages,
+			Message{Role: "assistant", Content: choice.Message.Content},
+			Message{Role: "user", Content: repairText(StrategyConstrainedJSON, lastErr)},
+		)
+	}
+	return nil, "", fmt.Errorf("constrained output failed validation after repair: %s", lastErr)
+}
+
+func (g *Gateway) adaptedTextStrategy(req ChatRequest, ad *schema.Adaptation) (*ChatResponse, string, error) {
+	messages := withSystemPrompt(req.Messages, ad.SystemPrompt())
+	var lastErr string
+	for attempt := 0; attempt <= g.RepairAttempts; attempt++ {
+		upReq := req
+		upReq.Messages = messages
+		upReq.Stream = false
+		upReq.Tools = nil
+		upReq.ToolChoice = nil
+		upReq.ResponseFormat = nil
+		out, err := g.callUpstream(upReq)
+		if err != nil {
+			return nil, "", err
+		}
+		choice := out.Choices[0]
+		calls, parseErr := schema.ParseToolCalls(choice.Message.Content)
+		if parseErr != nil {
+			lastErr = parseErr.Error()
+		} else if len(calls) == 0 {
+			return &ChatResponse{
+				ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, req.Model),
+				Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", Content: choice.Message.Content}, FinishReason: "stop"}},
+				Usage:   out.Usage,
+			}, "no_call", nil
+		} else {
+			restored, err := ad.Resolve(calls[0])
+			if err == nil {
+				return &ChatResponse{
+					ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, req.Model),
+					Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", ToolCalls: []ToolCall{toOpenAIToolCall("call_1", restored)}}, FinishReason: "tool_calls"}},
+					Usage:   out.Usage,
+				}, "valid", nil
+			}
+			lastErr = err.Error()
+		}
+		if attempt == g.RepairAttempts {
+			break
+		}
+		messages = append(messages,
+			Message{Role: "assistant", Content: choice.Message.Content},
+			Message{Role: "user", Content: repairText(StrategyAdaptedText, lastErr)},
+		)
+	}
+	return nil, "", fmt.Errorf("adapted output failed validation after repair: %s", lastErr)
+}
+
+func responseFromConstrained(choice upstreamChoice, ad *schema.Adaptation, out *upstreamResponse) (*ChatResponse, error) {
+	calls, parseErr := schema.ParseToolCalls(choice.Message.Content)
+	if parseErr != nil {
+		return nil, fmt.Errorf("parse constrained output: %w", parseErr)
+	}
+	if len(calls) > 0 {
+		restored, err := ad.Resolve(calls[0])
+		if err != nil {
+			return nil, err
+		}
+		return &ChatResponse{
+			ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, ""),
+			Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", ToolCalls: []ToolCall{toOpenAIToolCall("call_1", restored)}}, FinishReason: "tool_calls"}},
+			Usage:   out.Usage,
+		}, nil
+	}
+	if answer, ok := schema.ParseJSONAnswer(choice.Message.Content); ok {
+		return &ChatResponse{
+			ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, ""),
+			Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", Content: answer}, FinishReason: "stop"}},
+			Usage:   out.Usage,
+		}, nil
+	}
+	return nil, fmt.Errorf("constrained output is neither a valid tool call nor an answer object")
+}
+
+func normalizeNativeResponse(out *upstreamResponse, choice upstreamChoice) *ChatResponse {
+	msg := ResponseMessage{Role: "assistant", Content: choice.Message.Content}
+	for i, tc := range choice.Message.ToolCalls {
+		tc.ID = firstNonEmpty(tc.ID, fmt.Sprintf("call_%d", i+1))
+		tc.Type = firstNonEmpty(tc.Type, "function")
+		msg.ToolCalls = append(msg.ToolCalls, tc)
+	}
+	finish := choice.FinishReason
+	if finish == "" && len(msg.ToolCalls) > 0 {
+		finish = "tool_calls"
+	}
+	if finish == "" {
+		finish = "stop"
+	}
+	return &ChatResponse{
+		ID:      firstNonEmpty(out.ID, "chatcmpl-gateway"),
+		Object:  "chat.completion",
+		Created: time.Now().Unix(),
+		Model:   out.Model,
+		Choices: []ResponseChoice{{Index: 0, Message: msg, FinishReason: finish}},
+		Usage:   out.Usage,
+	}
+}
+
+func toOpenAIToolCall(id string, call schema.ToolCall) ToolCall {
+	b, _ := json.Marshal(call.Arguments)
+	return ToolCall{ID: id, Type: "function", Function: FunctionCall{Name: call.Name, Arguments: string(b)}}
+}
+
+func withSystemPrompt(messages []Message, protocol string) []Message {
+	var existing string
+	rest := make([]Message, 0, len(messages)+1)
+	for _, m := range messages {
+		if strings.EqualFold(m.Role, "system") {
+			if s, ok := m.Content.(string); ok && s != "" {
+				if existing != "" {
+					existing += "\n\n"
+				}
+				existing += s
+			}
+			continue
+		}
+		rest = append(rest, m)
+	}
+	combined := protocol
+	if existing != "" {
+		combined = existing + "\n\n" + protocol
+	}
+	out := make([]Message, 0, len(rest)+1)
+	out = append(out, Message{Role: "system", Content: combined})
+	out = append(out, rest...)
+	return out
+}
+
+func repairText(strategy Strategy, reason string) string {
+	format := "Return one corrected TOOL_CALL JSON line using only the provided tools and arguments, or answer normally if no tool is needed."
+	switch strategy {
+	case StrategyConstrainedJSON:
+		format = "Return only one corrected JSON object: {\"name\":\"...\",\"arguments\":{...}} or {\"answer\":\"...\"}."
+	case StrategyNative:
+		format = "Use the provided native tool interface to call one valid tool, or answer directly if no tool is needed."
+	}
+	return "Your previous response was not accepted: " + reason + ". Fix it. " + format
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
+}

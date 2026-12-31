@@ -54,12 +54,21 @@ schema.ParseToolCalls + Restore + ValidateArguments
 
 Current code:
 - `internal/schema/toolschema.go` — tool parsing, adaptation, prompt render,
-  restore.
+  restore, constrained response_format schema, JSON answer parser.
 - `internal/schema/parser.go` — tolerant `TOOL_CALL` / `<tool_call>` / fenced
   JSON parser.
 - `internal/schema/validator.go` — JSON Schema-subset validation.
-- `cmd/schemaeval` — raw vs adapted eval harness against llama-server.
-- `scripts/schema_eval_cases.jsonl` — starter cases.
+- `internal/gateway` + `cmd/edgegateway` — model-aware OpenAI-compatible
+  non-streaming proxy: native tools for native models (Qwen/LFM3/Gemma/
+  Granite), constrained JSON for non-native (SmolLM), validation + repair.
+- `cmd/schemaeval` — 22-case + 25-tool catalog eval harness with raw/native-
+  adapted/adapted/constrained/repair modes and RSS sampling.
+- `scripts/schema_eval_cases.jsonl`, `scripts/gen_catalog_eval.py`,
+  `scripts/schema_eval_cases_catalog.jsonl`.
+
+Measured footprint: Qwen3.5-0.8B ~1.0→1.2 GiB llama-server RSS (ctx 2–4K);
+SmolLM2-135M ~0.46→0.53 GiB; LFM3-1.7B ~1.86→1.97 GiB. Native tools:
+Qwen 21/22, LFM3 22/22; Smol constrained 6/22.
 
 ## Existing pre-pivot core (still in tree, to simplify around pivot)
 

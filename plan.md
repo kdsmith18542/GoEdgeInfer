@@ -54,11 +54,16 @@ orchestration, training foundation models.
     properties, enum, arrays/items, numbers/integers, anyOf/oneOf)
   - restore adapted calls to original names and validate against original
     schemas
-- `cmd/schemaeval`: JSONL eval CLI against local llama-server, raw vs adapted
-  modes, parse/validation error counts, p50/p95 latency, JSON output
-- `scripts/schema_eval_cases.jsonl`: 8 starter cases (weather, currency,
-  docs search, calendar, file read, ticket classification, no-call restraint)
-- Tests pass for `internal/schema` and `cmd/schemaeval`.
+- `cmd/schemaeval`: JSONL eval CLI against local llama-server with
+  raw/native-adapted/native-repair/adapted/constrained/repair modes, p95
+  latency, server RSS sampling, JSON output
+- `cmd/edgegateway` + `internal/gateway`: model-aware OpenAI-compatible
+  non-streaming proxy; native tools for native models, constrained JSON for
+  non-native; validation + repair; no tool execution yet
+- `scripts/schema_eval_cases.jsonl` (22 cases), `scripts/gen_catalog_eval.py`
+  + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases)
+- Tests pass for `internal/schema`, `internal/gateway`, `cmd/schemaeval`,
+  `cmd/edgegateway`.
 
 ### 22-case eval results (2026-12-31; 2 CPU threads, ctx 2048, reasoning off)
 
@@ -79,6 +84,13 @@ guard (peak Tctl 73 °C).
 | SmolLM2-135M | adapted prompt | 4/22 | 1 | 17 | 1642 ms |
 | SmolLM2-135M | constrained JSON | **6/22** | 0 | 16 | 547 ms |
 | SmolLM2-135M | constrained-repair | 5/22 | 0 | 17 | 1542 ms |
+| LFM3-1.7B | raw native tools | **22/22** | 0 | 0 | 6401 ms |
+| LFM3-1.7B | adapted text prompt | 9/22 | 13 | 0 | 5578 ms |
+
+Large 25-tool catalog (Qwen3.5-0.8B, ctx 4096): raw native 5/5, native-adapted
+5/5, adapted text 3/5, constrained JSON 2/5 — compaction not yet shown to help.
+Server RSS (ctx 2048, cache-ram 64MiB): Qwen 0.8B ~1.0→1.18 GiB; Smol 135M
+~0.46→0.53 GiB; LFM3 1.7B ~1.86→1.97 GiB. Peak Tctl across all runs 74 °C.
 
 **Interpretation (important):**
 - Qwen3.5-0.8B's native tool API is strong (21/22). Forcing the text

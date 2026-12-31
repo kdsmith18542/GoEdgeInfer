@@ -44,6 +44,17 @@ func TestParseMode(t *testing.T) {
 	}
 }
 
+func TestParseProcStatusMemory(t *testing.T) {
+	status := "Name:\tllama-server\nVmHWM:\t  764000 kB\nVmRSS:\t  610000 kB\n"
+	rss, hwm, err := parseProcStatusMemory(status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rss < 590 || rss > 600 || hwm < 740 || hwm > 750 {
+		t.Fatalf("unexpected memory parse rss=%.1f hwm=%.1f", rss, hwm)
+	}
+}
+
 func TestStructuredResponseFormat(t *testing.T) {
 	raw := `[{"type":"function","function":{"name":"convertCurrency","description":"convert",
 		"parameters":{"type":"object","properties":{"amount":{"type":"number"},"fromCurrency":{"type":"string"}},

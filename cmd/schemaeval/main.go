@@ -14,6 +14,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -127,6 +128,7 @@ func main() {
 	repairAttempts := flag.Int("repair-attempts", 2, "total attempts for repair modes")
 	timeout := flag.Duration("timeout", 120*time.Second, "per-request timeout")
 	limit := flag.Int("limit", 0, "max cases (0 = all)")
+	serverPID := flag.Int("server-pid", 0, "llama-server PID for /proc memory sampling (0 = off)")
 	jsonOut := flag.String("json-out", "", "write summary JSON to this path")
 	verbose := flag.Bool("verbose", false, "include response text in results")
 	flag.Parse()
@@ -148,6 +150,7 @@ func main() {
 		cases = cases[:*limit]
 	}
 	client := &http.Client{Timeout: *timeout}
+	startRSS, startHWM, _ := readProcMemoryMB(*serverPID)
 	results := make([]caseResult, 0, len(cases))
 	for _, c := range cases {
 		res, err := runCase(client, *server, *model, *mode, mi, *maxTokens, *repairAttempts, c)
@@ -198,6 +201,18 @@ func main() {
 		"validate_errors": validateErrors,
 		"p95_latency_ms":  p95,
 		"results":         results,
+	}
+	if *serverPID > 0 {
+		endRSS, endHWM, err := readProcMemoryMB(*serverPID)
+		if err == nil {
+			summary["server_rss_start_mb"] = startRSS
+			summary["server_rss_end_mb"] = endRSS
+			summary["server_peak_rss_mb"] = endHWM
+			if startHWM > endHWM {
+				summary["server_peak_rss_mb"] = startHWM
+			}
+			fmt.Printf("server RSS: start=%.1fMiB end=%.1fMiB peak=%.1fMiB\n", startRSS, endRSS, summary["server_peak_rss_mb"])
+		}
 	}
 	fmt.Printf("\n%s result: %d/%d passed (%.1f%%), parse_errors=%d validate_errors=%d p95=%dms\n",
 		*mode, passed, len(results), 100*float64(passed)/float64(max(1, len(results))), parseErrors, validateErrors, p95)
@@ -434,34 +449,7 @@ func toAdaptedOpenAITools(ad *schema.Adaptation) []map[string]any {
 }
 
 func structuredResponseFormat(ad *schema.Adaptation) map[string]any {
-	branches := make([]any, 0, len(ad.Tools)+1)
-	for _, t := range ad.Tools {
-		branches = append(branches, map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"name":      map[string]any{"type": "string", "enum": []any{t.Name}},
-				"arguments": map[string]any(t.Parameters),
-			},
-			"required":             []any{"name", "arguments"},
-			"additionalProperties": false,
-		})
-	}
-	branches = append(branches, map[string]any{
-		"type": "object",
-		"properties": map[string]any{
-			"answer": map[string]any{"type": "string"},
-		},
-		"required":             []any{"answer"},
-		"additionalProperties": false,
-	})
-	return map[string]any{
-		"type": "json_schema",
-		"json_schema": map[string]any{
-			"name":   "goedgeinfer_tool_or_answer",
-			"strict": true,
-			"schema": map[string]any{"anyOf": branches},
-		},
-	}
+	return schema.StructuredResponseFormat(ad)
 }
 
 func expectLabel(e expectation) string {
@@ -557,4 +545,39 @@ func max(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// readProcMemoryMB reads VmRSS and VmHWM (MiB) from /proc/<pid>/status.
+func readProcMemoryMB(pid int) (rssMB, hwmMB float64, err error) {
+	if pid <= 0 {
+		return 0, 0, fmt.Errorf("invalid pid")
+	}
+	raw, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return 0, 0, err
+	}
+	return parseProcStatusMemory(string(raw))
+}
+
+func parseProcStatusMemory(status string) (rssMB, hwmMB float64, err error) {
+	for _, line := range strings.Split(status, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "VmRSS:":
+			if v, err := strconv.ParseFloat(fields[1], 64); err == nil {
+				rssMB = v
+			}
+		case "VmHWM:":
+			if v, err := strconv.ParseFloat(fields[1], 64); err == nil {
+				hwmMB = v
+			}
+		}
+	}
+	if rssMB == 0 && hwmMB == 0 {
+		return 0, 0, fmt.Errorf("VmRSS/VmHWM not found")
+	}
+	return rssMB / 1024, hwmMB / 1024, nil
 }
