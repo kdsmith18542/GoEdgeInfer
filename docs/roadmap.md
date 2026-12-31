@@ -80,7 +80,8 @@
     word-boundary full-name matching (short names no longer match substrings);
     adversarial unit tests; 104-tool catalog smoke re-run 5/5 (61 °C).
   - OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream
-    (relays status/body; GET required).
+    (relays status/body; GET required); real OpenAI Python SDK smoke passed
+    models.list, tool-required call, and streaming (no-tools + tool-mode).
 
 ## Now — prove the schema/constraint layer
 

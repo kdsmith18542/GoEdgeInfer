@@ -87,7 +87,9 @@ orchestration, training foundation models.
   `[]string`, and word-boundary full-name matching (prevents short tool names
   like `ls` matching inside "tools"); adversarial unit tests added; 104-tool
   catalog gateway smoke re-run 5/5 (p95 2731ms, RSS peak 1124 MiB, 61 °C).
-  OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream.
+  OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream; real
+  OpenAI Python SDK smoke validated models.list, tool-required call, and
+  both live no-tools and buffered tool-mode SSE streaming (peak 62 °C).
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`
