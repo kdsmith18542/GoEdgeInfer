@@ -17,10 +17,8 @@ Implemented metrics:
 - `goedgeinfer_queue_depth` — gauge, set on worker submit and task
   acknowledgement from the persistent queue length in `queue.mode: durable`
   (see `docs/persistence.md`)
-- `goedgeinfer_tokens_in_total{api_key_id,model_id}` — **planned (C1), not
-  implemented**
-- `goedgeinfer_tokens_out_total{api_key_id,model_id}` — **planned (C1), not
-  implemented**
+Per-key token usage/metering counters from the pre-pivot plan are out of scope
+after the FOSS pivot (no billing/metering/quotas-as-billing).
 
 System collectors (`goedgeinfer_cpu_usage_percent`,
 `goedgeinfer_mem_usage_bytes`, `goedgeinfer_disk_usage_bytes`) are defined in

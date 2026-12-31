@@ -95,7 +95,8 @@ gateway `--max-tools 8`: 5/5.
   ≥3072 bits; signed directory `manifest.json` + `.sig` or legacy `<path>.sig`,
   optional `require_manifest`).
 - `internal/api`, `internal/grpcapi`, `internal/worker`:
-  HTTP `/api/v1` + gRPC server, worker pool, always-on BadgerDB queue.
+  HTTP `/api/v1` + gRPC server, worker pool, configurable queue mode
+  (`realtime` default in-memory; opt-in `durable` BadgerDB persistence).
 - `internal/middleware`: API key, optional JWT/role checks, process-wide rate
   limit, request ID.
 - `pkg/metrics`, `pkg/logging`, `proto/infer.proto`, `cmd/goedgeinferctl`.

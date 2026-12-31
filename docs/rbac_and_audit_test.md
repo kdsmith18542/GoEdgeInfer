@@ -1,6 +1,6 @@
 # RBAC, Audit, and Security Test Coverage
 
-> Corrected 2026-12-30. This file previously claimed tests for a
+> Updated 2026-12-31. This file previously claimed tests for a
 > `/mgmt/security_config` endpoint (which does not exist) and implied full
 > integration coverage. Actual coverage is described below.
 
@@ -22,12 +22,15 @@ and do not verify audit log fields/output.
 
 ## Related coverage elsewhere
 
-- Middleware tests: `internal/middleware/jwt_test.go`,
-  `internal/middleware/apikey_test.go`, `internal/middleware/rate_limit_test.go`.
-- HTTP handlers: `internal/api/handlers_test.go`.
-- CLI unit tests: `cmd/goedgeinferctl/main_test.go` (usage/error paths, JWT
-  generation/validation, batch runner; no live router contract test yet —
-  see `docs/cli.md`).
+- Middleware tests: `internal/middleware/jwt_test.go` (HS256/RS256/JWKS,
+  claim checks), `internal/middleware/apikey_test.go`,
+  `internal/middleware/rate_limit_test.go`.
+- HTTP handlers: `internal/api/handlers_test.go` (including reload channel
+  signal/429/503, versioned unload, audit calls).
+- CLI tests: `cmd/goedgeinferctl/main_test.go` (usage/error/JWT/batch) and
+  `cmd/goedgeinferctl/contract_test.go` (router-backed httptest contract test
+  covering CLI commands against the real API router with mock engine/remote
+  manager).
 
 ## Actual management behavior
 
@@ -36,11 +39,13 @@ and do not verify audit log fields/output.
   (configured issuer/audience/role/scope checks). `/mgmt/system/config` is
   admin-only; `/mgmt/remote/models` checks role `admin` or `ops`.
 - Audit logging is structured logs (`auditLog` in `handlers.go` and package
-  `auditLog`), emitted for inference events, model info, and remote list; not
-  every management action is audit-logged and there is no durable audit store.
+  `auditLog`), emitted for inference/batch events, model info, model
+  load/unload/errors, system reload requests (API + legacy `/reload`), and
+  remote list/upload/delete/cleanup. There is no durable audit store.
 
-## Gaps to add tests for (A5 / C3)
+## Remaining test opportunities
 
 - Full router JWT/RBAC integration tests (including `/mgmt/system/config`).
-- Audit log field assertions and coverage of all management actions.
-- Live CLI ↔ server contract test (plan.md A9 acceptance not yet met).
+- Audit log field assertions (tests currently exercise audit code paths but do
+  not capture structured log output).
+- gRPC auth/reflection integration tests exist in `internal/grpcapi/auth_test.go`.
