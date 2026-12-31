@@ -30,6 +30,11 @@ Evidence (local 2-thread llama-server):
 client compatibility; errors/status are relayed unchanged). `POST
 /v1/chat/completions` supports non-streaming or SSE streaming.
 
+Validated with the OpenAI Python SDK (`openai`): `client.models.list()`,
+`client.chat.completions.create(..., tool_choice="required")` returning a
+parsed `updateOrder` tool call, no-tools live streaming, and tool-mode SSE
+streaming all worked end-to-end against Qwen3.5-0.8B (peak 62 °C).
+
 - With no tools (or `tools: null`), the request is proxied raw to upstream.
   If upstream responds with `Content-Type: text/event-stream`, chunks are
   relayed live as they arrive (flushed per read; including `stream: true`).
