@@ -2,7 +2,9 @@ package worker
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/inference"
 	"github.com/kdsmith18542/GoEdgeInfer/internal/model"
@@ -139,5 +141,148 @@ func TestWorkerPool_PersistentQueueEnqueueError(t *testing.T) {
 	}
 	if _, ok := <-resultCh; ok {
 		t.Fatal("result channel should be closed with no result on enqueue failure")
+	}
+}
+
+type recordingEngine struct {
+	started chan struct{}
+	release chan struct{}
+	got     chan struct {
+		version string
+		input   interface{}
+	}
+}
+
+func (e *recordingEngine) Predict(ctx context.Context, modelID, version string, input interface{}) (*inference.Prediction, error) {
+	if e.started != nil {
+		e.started <- struct{}{}
+	}
+	if e.release != nil {
+		<-e.release
+	}
+	if e.got != nil {
+		e.got <- struct {
+			version string
+			input   interface{}
+		}{version: version, input: input}
+	}
+	return &inference.Prediction{ModelID: modelID, Output: "ok"}, nil
+}
+func (e *recordingEngine) LoadModel(_ *model.Model) error             { return nil }
+func (e *recordingEngine) GetModel(_, _ string) (*model.Model, error) { return nil, nil }
+func (e *recordingEngine) UnloadModel(_, _ string) error              { return nil }
+func (e *recordingEngine) BatchPredict(_ context.Context, _, _ string, _ []interface{}) ([]*inference.Prediction, error) {
+	return nil, nil
+}
+func (e *recordingEngine) GetModelInfo(_, _ string) (*model.Model, error) { return nil, nil }
+func (e *recordingEngine) ListModels() []string                           { return nil }
+func (e *recordingEngine) LoadModelWithTracing(_ *model.Model, _ trace.Tracer) error {
+	return nil
+}
+func (e *recordingEngine) UnloadModelWithTracing(_, _ string, _ trace.Tracer) error { return nil }
+
+func TestWorkerPool_RecoveryPreservesVersionAndAcks(t *testing.T) {
+	queue, err := persistence.NewPersistentQueue(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.EnqueueTask("recover-1", persistentTask{ModelID: "model1", ModelVersion: "v2", Input: "recovered"}); err != nil {
+		t.Fatal(err)
+	}
+	eng := &recordingEngine{got: make(chan struct {
+		version string
+		input   interface{}
+	}, 1)}
+	pool := NewWorkerPool(eng, 1, queue, nil, nil)
+	defer pool.Shutdown()
+	done := make(chan struct{})
+	go func() {
+		pool.RecoverFromPersistentQueue()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("RecoverFromPersistentQueue did not return (possible drain loop)")
+	}
+	select {
+	case got := <-eng.got:
+		if got.version != "v2" || got.input != "recovered" {
+			t.Fatalf("recovered task = (%q,%v), want (v2,recovered)", got.version, got.input)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("recovered task was not processed")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		recs, err := queue.ListTasks()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(recs) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("completed recovered task still persisted: %+v", recs)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestWorkerPool_SubmitPersistsAndAcks(t *testing.T) {
+	queue, err := persistence.NewPersistentQueue(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &recordingEngine{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+	}
+	pool := NewWorkerPool(eng, 1, queue, nil, nil)
+	defer pool.Shutdown()
+	resultCh, errCh := pool.Submit("model1", "v7", "input")
+	select {
+	case <-eng.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("task did not start")
+	}
+	recs, err := queue.ListTasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 1 {
+		t.Fatalf("expected 1 pending persisted task while running, got %d", len(recs))
+	}
+	var pt persistentTask
+	if err := json.Unmarshal(recs[0].Data, &pt); err != nil {
+		t.Fatal(err)
+	}
+	if pt.ModelVersion != "v7" || pt.ModelID != "model1" {
+		t.Fatalf("persisted task = %+v", pt)
+	}
+	close(eng.release)
+	select {
+	case res := <-resultCh:
+		if res == nil || res.Output != "ok" {
+			t.Fatalf("unexpected result: %+v", res)
+		}
+	case err := <-errCh:
+		t.Fatalf("unexpected error: %v", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for result")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		recs, err := queue.ListTasks()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(recs) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("completed task not acknowledged: %+v", recs)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

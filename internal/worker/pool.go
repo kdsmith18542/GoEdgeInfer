@@ -2,8 +2,13 @@ package worker
 
 import (
 	"context"
+	cryptorand "crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/inference"
 	"github.com/kdsmith18542/GoEdgeInfer/internal/persistence"
@@ -21,6 +26,24 @@ type Task struct {
 	Input        interface{}
 	Result       chan<- *inference.Prediction
 	Error        chan<- error
+
+	persistID string
+}
+
+type persistentTask struct {
+	ModelID      string
+	ModelVersion string
+	Input        interface{}
+}
+
+var taskIDSeq uint64
+
+func newTaskID() string {
+	var b [16]byte
+	if _, err := cryptorand.Read(b[:]); err == nil {
+		return hex.EncodeToString(b[:])
+	}
+	return fmt.Sprintf("%d-%d", time.Now().UnixNano(), atomic.AddUint64(&taskIDSeq, 1))
 }
 
 // PipelineRunner allows injection of custom pipeline logic for testability
@@ -90,6 +113,7 @@ func (p *WorkerPool) worker(id int) {
 				input, pipeErr = p.pipeline.Run(task.Input)
 				if pipeErr != nil {
 					span.RecordError(pipeErr)
+					p.ackTask(task)
 					task.Error <- pipeErr
 					close(task.Error)
 					continue
@@ -100,6 +124,7 @@ func (p *WorkerPool) worker(id int) {
 			result, err := p.engine.Predict(ctx, task.ModelID, task.ModelVersion, input)
 			if err != nil {
 				span.RecordError(err)
+				p.ackTask(task)
 				task.Error <- err
 				close(task.Error)
 				continue
@@ -112,6 +137,7 @@ func (p *WorkerPool) worker(id int) {
 				output, pipeErr = p.pipeline.Run(result.Output)
 				if pipeErr != nil {
 					span.RecordError(pipeErr)
+					p.ackTask(task)
 					task.Error <- pipeErr
 					close(task.Error)
 					continue
@@ -119,12 +145,27 @@ func (p *WorkerPool) worker(id int) {
 			}
 			result.Output = output
 			span.SetAttributes(attribute.String("model_id", task.ModelID))
+			p.ackTask(task)
 			task.Result <- result
 			close(task.Result)
 
 		case <-p.ctx.Done():
 			return // Context cancelled, exit
 		}
+	}
+}
+
+// ackTask removes a completed (or failed) task from the persistent queue and
+// refreshes the queue-depth metric.
+func (p *WorkerPool) ackTask(task Task) {
+	if p.persistentQueue == nil || task.persistID == "" {
+		return
+	}
+	if err := p.persistentQueue.DeleteTask(task.persistID); err != nil {
+		logging.Error("Failed to delete completed persistent task", "error", err, "task_id", task.persistID)
+	}
+	if depth, err := p.persistentQueue.Len(); err == nil && depth >= 0 {
+		metrics.QueueDepthGauge.Set(float64(depth))
 	}
 }
 
@@ -143,21 +184,21 @@ func (p *WorkerPool) Submit(modelID, modelVersion string, input interface{}) (<-
 	}
 
 	if p.persistentQueue != nil {
-		// Persist the task (only the input/modelID, not channels)
-		taskCopy := struct {
-			ModelID string
-			Input   interface{}
-		}{
-			ModelID: modelID,
-			Input:   input,
+		// Persist the task (only input/model/version, not channels).
+		taskID := newTaskID()
+		taskCopy := persistentTask{
+			ModelID:      modelID,
+			ModelVersion: modelVersion,
+			Input:        input,
 		}
-		if err := p.persistentQueue.Enqueue(taskCopy); err != nil {
+		if err := p.persistentQueue.EnqueueTask(taskID, taskCopy); err != nil {
 			logging.Error("Failed to enqueue task to persistent queue", "error", err, "model_id", modelID)
 			errCh <- fmt.Errorf("persist task: %w", err)
 			close(errCh)
 			close(resultCh)
 			return resultCh, errCh
 		}
+		task.persistID = taskID
 
 		// Update queue depth metric
 		if depth, _ := p.persistentQueue.Len(); depth >= 0 {
@@ -177,26 +218,39 @@ func (p *WorkerPool) Submit(modelID, modelVersion string, input interface{}) (<-
 	return resultCh, errCh
 }
 
-// On startup, recover and process any tasks from the persistent queue
-
-type queuedTask struct {
-	ModelID      string
-	ModelVersion string
-	Input        interface{}
-}
-
+// RecoverFromPersistentQueue dispatches pending tasks from the persistent
+// queue without re-enqueuing them and preserves their model version. Each task
+// stays persisted until a worker completes it and acknowledges it.
 func (p *WorkerPool) RecoverFromPersistentQueue() {
 	if p.persistentQueue == nil {
 		return
 	}
-	for {
-		var qt queuedTask
-		err := p.persistentQueue.Dequeue(&qt)
-		if err != nil {
-			break // No more tasks or error
+	records, err := p.persistentQueue.ListTasks()
+	if err != nil {
+		logging.Error("Failed to list persistent tasks", "error", err)
+		return
+	}
+	for _, rec := range records {
+		var pt persistentTask
+		if err := json.Unmarshal(rec.Data, &pt); err != nil {
+			logging.Error("Failed to decode persistent task", "error", err, "task_id", rec.ID)
+			continue
 		}
-		// Re-enqueue to in-memory queue for processing
-		p.Submit(qt.ModelID, "", qt.Input) // Use empty version to get latest
+		resultCh := make(chan *inference.Prediction, 1)
+		errCh := make(chan error, 1)
+		task := Task{
+			ModelID:      pt.ModelID,
+			ModelVersion: pt.ModelVersion,
+			Input:        pt.Input,
+			Result:       resultCh,
+			Error:        errCh,
+			persistID:    rec.ID,
+		}
+		select {
+		case p.tasks <- task:
+		case <-p.ctx.Done():
+			return
+		}
 	}
 }
 

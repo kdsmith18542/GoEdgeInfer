@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/kdsmith18542/GoEdgeInfer/internal/config"
@@ -115,11 +116,20 @@ func TestAPI_Infer_PersistentQueue(t *testing.T) {
 		t.Fatalf("expected 200 OK, got %d", w.Code)
 	}
 
-	// Check that the queue is not empty (task was persisted)
-	var out map[string]interface{}
-	err = queue.Dequeue(&out)
-	if err != nil {
-		t.Fatalf("expected task in persistent queue, got error: %v", err)
+	// Completed tasks are acknowledged and removed from the pending queue.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		recs, listErr := queue.ListTasks()
+		if listErr != nil {
+			t.Fatalf("list persistent tasks: %v", listErr)
+		}
+		if len(recs) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected completed task to be acknowledged, still pending: %d", len(recs))
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
