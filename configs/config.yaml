@@ -4,17 +4,9 @@ worker_pool_size: 4
 model_path: "testdata/test_model.onnx"
 logging:
   level: "info"
-pipeline:
-  - type: "normalize"
-    params: {}
-  - type: "softmax"
-    params: {}
-  - type: "apply_threshold"
-    params:
-      threshold: 0.7
-  - type: "map_to_labels"
-    params:
-      labels: ["cat", "dog", "bird"]
+# Pipeline steps run on BOTH input (pre) and output (post); keep empty unless
+# steps are tailored to be valid for both directions (see docs/pipeline.md).
+pipeline: []
 s3:
   endpoint: "http://localhost:9000"
   bucket: "models"
