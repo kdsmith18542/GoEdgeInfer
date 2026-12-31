@@ -157,3 +157,24 @@ func TestCLI_BatchInfer_Error(t *testing.T) {
 		t.Errorf("expected usage message for batch-infer, got %d, %s", code, buf.String())
 	}
 }
+
+func TestCLI_ReloadUsesWiredRoute(t *testing.T) {
+	buf := &bytes.Buffer{}
+	oldDoRequest := doRequest
+	var gotMethod, gotPath string
+	doRequest = func(method, path string, body interface{}) ([]byte, error) {
+		gotMethod, gotPath = method, path
+		return []byte(`{"status":"reload_triggered"}`), nil
+	}
+	defer func() { doRequest = oldDoRequest }()
+	args := filterTestFlags([]string{"goedgeinferctl", "--server", "foo", "--apikey", "bar", "reload"})
+	if code := runCLI(args, buf); code != 0 {
+		t.Fatalf("reload command returned %d: %s", code, buf.String())
+	}
+	if gotMethod != "POST" || gotPath != "/reload" {
+		t.Fatalf("reload called %s %s, want POST /reload", gotMethod, gotPath)
+	}
+	if !strings.Contains(buf.String(), "reload_triggered") {
+		t.Fatalf("reload output missing response: %s", buf.String())
+	}
+}

@@ -57,6 +57,10 @@
     multi-tool restraint, extraction cases): Qwen3.5-0.8B raw native 47/50
     (94.0%, p95 3.12s, RSS peak 1.20 GiB, 69 °C); 104-tool catalog through
     gateway `--max-tools 8`: 5/5 (p95 2.64s, RSS peak 1.12 GiB, 68 °C).
+  - Docs/API accuracy: `/api/v1/models` now engine-backed (no placeholder
+    list); versioned model unload honors `:version`; CLI `reload` targets the
+    wired `POST /reload`; API/management/security/architecture/CLI docs synced
+    with role checks, cache-dir rules, and audit coverage.
 
 ## Now — prove the schema/constraint layer
 

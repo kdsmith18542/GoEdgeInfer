@@ -103,8 +103,9 @@ sequentially on the ONNX path (plan.md A5); real dynamic batching is B3.
 registering the model; failures leave the model absent. Dead ECDSA helper was
 removed (A5.2, 2026-12-31). Hugging Face pulls planned (B4).
 
-The default server wiring's `api.ModelManager` (`internal/app`) is currently
-a placeholder for list/info methods (see `docs/API.md` known gaps).
+The default server wiring's `api.ModelManager` (`internal/app`) delegates
+`ListModels` to the engine; model load/unload/info handlers call the engine
+directly (see `docs/API.md`).
 
 ## Auth model
 
@@ -117,4 +118,6 @@ a placeholder for list/info methods (see `docs/API.md` known gaps).
   `api_key` is configured; server reflection not registered; plaintext listener.
 - Secrets come from env/vault. Never the repo (see `SECURITY.md`).
 - Audit logging is structured application logging (zap), not a durable audit
-  store; coverage is partial (inference events, model info, remote list).
+  store; coverage includes inference/batch events, model info, and remote
+  list/upload/delete/cleanup (model load/unload and system reload are not yet
+  audited).

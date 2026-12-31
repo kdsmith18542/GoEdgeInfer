@@ -111,9 +111,10 @@ type defaultModelManager struct {
 
 // ListModels returns a list of all loaded model IDs
 func (m *defaultModelManager) ListModels() []string {
-	// Return a slice of model IDs as strings
-	// This is a simplified implementation - in a real scenario, you'd get this from the engine
-	return []string{"model1", "model2"}
+	if m.engine == nil {
+		return []string{}
+	}
+	return m.engine.ListModels()
 }
 
 // GetModelInfo returns information about a specific model

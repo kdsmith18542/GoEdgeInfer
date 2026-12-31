@@ -3,8 +3,8 @@
 Base URL: `http://localhost:8080`.
 
 > Verified against `internal/api/router.go`, `internal/api/handlers.go`, and
-> `internal/app/server.go` on 2026-12-30. Known defects are called out at the
-> bottom instead of being documented as working behavior.
+> `internal/app/server.go`; refreshed 2026-12-31. Known defects are called out
+> at the bottom instead of being documented as working behavior.
 
 ## Authentication, rate limiting, request IDs
 
@@ -39,12 +39,12 @@ All paths are under `/api/v1` and require the API key.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/models` | — | `{"models":[...]}` — see known gap below |
+| GET | `/models` | — | `{"models":[...]}` from the engine's loaded model registry |
 | POST | `/models` | `{"model_id":"id","model_path":"/path","version":"optional"}` | loads via the engine; `model_path` may be `s3://bucket/key` (download support is in `ModelManager`, but the default ONNX load path calls `LoadModelWithTracing` directly). SHA256 recorded; when `signature_verification.enabled`, requires `<path>.sig` (base64 RSA-PSS) and RSA key ≥3072 bits, verified before registration. Returns `200 {"model_id","version","status":"model_loaded"}`, `409` if already loaded, `500` on load/verification error |
 | GET | `/models/:model_id` | — | model info; `404` if not found |
 | DELETE | `/models/:model_id` | — | unload; `200 {"status":"success","message":"model <id> unloaded successfully"}`, `404` if not found |
 | GET | `/models/:model_id/versions/:version` | — | version-specific model info |
-| DELETE | `/models/:model_id/versions/:version` | — | version-specific unload route (see known gap) |
+| DELETE | `/models/:model_id/versions/:version` | — | version-specific unload (`:version` passed to the engine) |
 
 Model IDs and versions must not contain `:` (enforced by the ONNX engine's
 `modelKey`; empty IDs rejected).
@@ -100,10 +100,10 @@ concurrent single predicts. Real dynamic batching is plan.md B3.
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/mgmt/remote/models` | — | `{"remote_models":[...]}`; handler allows JWT roles `admin`/`ops` |
-| POST | `/mgmt/remote/upload` | `{"local_path":"...","object_key":"..."}` | `{"status":"remote_model_uploaded"}` |
-| POST | `/mgmt/remote/delete` | `{"object_key":"..."}` | irreversible; `{"status":"remote_model_deleted"}` |
-| POST | `/mgmt/remote/cleanup` | `{"cache_dir":"...","keep":["..."]}` | `{"status":"cache_cleaned"}` |
+| GET | `/mgmt/remote/models` | — | `{"remote_models":[...]}`; JWT roles `admin`/`ops` when JWT enabled |
+| POST | `/mgmt/remote/upload` | `{"local_path":"...","object_key":"..."}` | `{"status":"remote_model_uploaded"}`; JWT roles `admin`/`ops`; audited |
+| POST | `/mgmt/remote/delete` | `{"object_key":"..."}` | irreversible; `{"status":"remote_model_deleted"}`; JWT roles `admin`/`ops`; audited |
+| POST | `/mgmt/remote/cleanup` | `{"cache_dir":"/abs/path","keep":["/abs/path/file"]}` | `{"status":"cache_cleaned"}`; `cache_dir` must be absolute, normalized from filesystem root, subdirectories skipped; JWT roles `admin`/`ops`; audited |
 | POST | `/mgmt/system/reload` | — | currently returns `{"status":"reloaded"}` without performing a reload (use server `POST /reload` for the wired reload signal) |
 | GET | `/mgmt/system/config` | — | admin only when JWT enabled; returns JWT config + version info |
 
@@ -126,15 +126,13 @@ registered (calls return `Unimplemented`). The listener is plaintext unless
 terminated by a TLS proxy; bind to loopback or front with TLS + auth for
 exposure. Requests use `input_floats` only.
 
-## OpenAI-compatible [PLANNED — Phase B2]
+## OpenAI-compatible edge gateway (separate binary)
 
-| Method | Path | Notes |
-|---|---|---|
-| POST | `/v1/chat/completions` | SSE streaming + non-stream |
-| POST | `/v1/embeddings` | |
-| GET | `/v1/models` | |
-
-Acceptance: OpenAI Python SDK works with only `base_url` changed.
+`cmd/edgegateway` (`internal/gateway`) is a separate OpenAI-compatible
+tool-calling proxy (default `:8090`) with `POST /v1/chat/completions`
+non-streaming and SSE streaming; see `docs/gateway.md`. The main server above
+does **not** mount `/v1/*`; `/v1/embeddings` and `/v1/models` on the main
+server remain planned.
 
 ## Errors
 
@@ -143,15 +141,11 @@ role/scope insufficient · `404` model not found · `409` model already loaded �
 `429` rate limited · `500` inference/load failure · `504` request timeout.
 Application errors are JSON `{"error":"..."}`; health/metrics are plain.
 
-## Known gaps (2026-12-30 review)
+## Known gaps (updated 2026-12-31)
 
-- `GET /api/v1/models` calls `api.ModelManager.ListModels()`; the default
-  server wiring (`internal/app/server.go` `defaultModelManager`) currently
-  returns placeholder values (`model1`, `model2`) instead of the engine's
-  loaded models.
-- `DELETE /api/v1/models/:model_id/versions/:version` is registered, but
-  `UnloadModel` ignores the `:version` path parameter and unloads the
-  unversioned key.
-- `POST /api/v1/mgmt/system/reload` is a stub; see `POST /reload`.
+- `POST /api/v1/mgmt/system/reload` is a stub; use `POST /reload` (the CLI
+  `reload` command now targets `/reload`).
 - The persistent queue is always on (see `docs/persistence.md`); the
   documented `queue.mode` flag does not exist in code yet.
+- Model load/unload handlers call the engine directly rather than going
+  through `ModelManager`; the default model manager is used for `ListModels`.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"math/rand"
 	"os"
@@ -9,6 +10,9 @@ import (
 	"time"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/config"
+	"github.com/kdsmith18542/GoEdgeInfer/internal/inference"
+	"github.com/kdsmith18542/GoEdgeInfer/internal/model"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestNewServerWithConfig_BadPipeline(t *testing.T) {
@@ -137,4 +141,43 @@ func TestServer_ReloadAndShutdown(t *testing.T) {
 		srv.ShutdownCh <- syscall.SIGTERM
 	}()
 	srv.Start()
+}
+
+type listModelsFakeEngine struct {
+	models []string
+}
+
+func (e *listModelsFakeEngine) LoadModel(m *model.Model) error { return nil }
+func (e *listModelsFakeEngine) LoadModelWithTracing(m *model.Model, tracer trace.Tracer) error {
+	return nil
+}
+func (e *listModelsFakeEngine) GetModel(modelID, version string) (*model.Model, error) {
+	return nil, model.ErrModelNotFound
+}
+func (e *listModelsFakeEngine) UnloadModel(modelID, version string) error { return nil }
+func (e *listModelsFakeEngine) UnloadModelWithTracing(modelID, version string, tracer trace.Tracer) error {
+	return nil
+}
+func (e *listModelsFakeEngine) Predict(ctx context.Context, modelID, version string, input interface{}) (*inference.Prediction, error) {
+	return nil, nil
+}
+func (e *listModelsFakeEngine) BatchPredict(ctx context.Context, modelID, version string, inputs []interface{}) ([]*inference.Prediction, error) {
+	return nil, nil
+}
+func (e *listModelsFakeEngine) GetModelInfo(modelID, version string) (*model.Model, error) {
+	return nil, model.ErrModelNotFound
+}
+func (e *listModelsFakeEngine) ListModels() []string { return e.models }
+
+func TestDefaultModelManagerListModelsUsesEngine(t *testing.T) {
+	eng := &listModelsFakeEngine{models: []string{"alpha:1", "beta"}}
+	mgr := NewDefaultModelManager(eng)
+	got := mgr.ListModels()
+	if len(got) != 2 || got[0] != "alpha:1" || got[1] != "beta" {
+		t.Fatalf("ListModels() = %v, want engine models", got)
+	}
+	empty := NewDefaultModelManager(nil)
+	if got := empty.ListModels(); len(got) != 0 {
+		t.Fatalf("ListModels() with nil engine = %v, want empty", got)
+	}
 }
