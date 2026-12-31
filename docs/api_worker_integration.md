@@ -20,11 +20,11 @@
 2. **Worker pool** (`internal/worker/pool.go`)
    - Fixed pool of goroutines reading from an in-memory buffered channel
      (capacity 100).
-   - If a `persistentQueue` is configured (the app currently always configures
-     one at startup), `Submit` first calls `Enqueue` on the BadgerDB queue and
-     updates the `goedgeinfer_queue_depth` gauge. The current app wiring does
-     this unconditionally; the `queue.mode` realtime/durable pivot is planned
-     in plan.md B5.
+   - If a `persistentQueue` is configured (`queue.mode: durable`), `Submit`
+     first persists the task with `EnqueueTask`, updates the
+     `goedgeinfer_queue_depth` gauge, and workers acknowledge with
+     `DeleteTask` on completion. Default `queue.mode: realtime` passes no
+     queue (`Submit` dispatches in-memory only).
    - Runs the configured pipeline before and after inference (see
      `docs/pipeline.md`).
    - Calls `engine.Predict(ctx, modelID, version, input)` and writes the
@@ -33,14 +33,16 @@
 3. **Persistent queue** (`internal/persistence/queue.go`)
    - BadgerDB-backed FIFO (JSON-encoded items) at `GOEDGEINFER_QUEUE_PATH`
      (default `./data/queue`).
-   - `RecoverFromPersistentQueue` runs at startup and re-submits recovered
-     items (currently with an empty version). See `docs/persistence.md`.
+   - `RecoverFromPersistentQueue` runs at startup in durable mode and
+     dispatches pending tasks without deleting them, preserving model versions
+     until acknowledged. See `docs/persistence.md`.
 
 ## gRPC
 
 `internal/grpcapi.Server` submits to the same worker pool for unary `Infer`
-and bidirectional `StreamInfer`. It currently forwards only `input_floats`
-and has no authentication middleware; see `docs/API.md`.
+and bidirectional `StreamInfer`. It forwards only `input_floats` and enforces
+`x-api-key` metadata auth when `api_key` is configured (reflection not
+registered); see `docs/API.md`.
 
 ## Key files
 

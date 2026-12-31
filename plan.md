@@ -106,7 +106,10 @@ orchestration, training foundation models.
   `jwt.jwks_url` (5m cache, kid lookup, 10s min refresh, ≥2048 RSA);
   `jwt.WithValidMethods` pins algorithm; audience string/array, exact
   role/scope claim parsing fixed; tests for static/JWKS/rotation/weak keys/
-  scope leak. Model worker
+  scope leak. Queue B5 implemented: `queue.mode` `realtime` default (no
+  BadgerDB/disk hot path) vs `durable` opt-in (pending task persistence/ack/
+  version-preserving recovery); invalid mode fails startup; tests + docs
+  aligned. Model worker
   isolation: opt-in `execution_provider.isolation: subprocess` runs ONNX work
   in a separate `--model-worker` process over private pipe fds 3/4 (multiplexed
   gob, concurrent Predict, context cancel), child sets Linux no_new_privs,

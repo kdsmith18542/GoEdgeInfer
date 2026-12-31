@@ -109,6 +109,10 @@
     process-group kill, crash containment/respawn; tests + real ONNX subprocess
     smoke. Limitation: same OS user/filesystem; kernel sandbox
     (namespaces/seccomp/Landlock) remains future.
+  - B5 queue modes implemented: default `queue.mode: realtime` in-memory
+    dispatch (no BadgerDB); opt-in `durable` persists/acknowledges pending
+    tasks with version-preserving recovery; invalid mode rejected; config/
+    server tests + persistence/architecture/API/metrics docs updated.
 
 ## Now — prove the schema/constraint layer
 

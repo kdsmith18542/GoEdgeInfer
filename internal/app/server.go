@@ -185,6 +185,13 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	if grpcAddr == "" {
 		grpcAddr = ":50051"
 	}
+	queueMode := strings.ToLower(strings.TrimSpace(cfg.Queue.Mode))
+	if queueMode == "" {
+		queueMode = "realtime"
+	}
+	if queueMode != "realtime" && queueMode != "durable" {
+		return nil, fmt.Errorf("unsupported queue.mode %q (want realtime or durable)", cfg.Queue.Mode)
+	}
 
 	tp, err := InitTracer()
 	if err != nil {
@@ -218,15 +225,20 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 		return nil, fmt.Errorf("failed to initialize ONNX Runtime: %w", err)
 	}
 
-	queue, err := persistence.NewPersistentQueue(queuePath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to initialize persistent queue: %w", err)
+	var queue *persistence.PersistentQueue
+	if queueMode == "durable" {
+		queue, err = persistence.NewPersistentQueue(queuePath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to initialize persistent queue: %w", err)
+		}
 	}
 
 	metrics.RegisterSysMetrics()
 
 	workerPool := worker.NewWorkerPool(engine, cfg.WorkerPoolSize, queue, pipeline, tracer)
-	workerPool.RecoverFromPersistentQueue()
+	if queue != nil {
+		workerPool.RecoverFromPersistentQueue()
+	}
 
 	reloadCh := make(chan struct{}, 1)
 
@@ -317,7 +329,9 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 			if closer, ok := engine.(interface{ Close() error }); ok {
 				_ = closer.Close()
 			}
-			_ = queue.Close()
+			if queue != nil {
+				_ = queue.Close()
+			}
 			_ = lis.Close()
 		},
 		WorkerPool:   workerPool,

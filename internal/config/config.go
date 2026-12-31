@@ -57,6 +57,9 @@ type Config struct {
 		LibPath         string `mapstructure:"lib_path"`
 		SessionPoolSize int    `mapstructure:"session_pool_size"`
 	} `mapstructure:"onnxruntime"`
+	Queue struct {
+		Mode string `mapstructure:"mode"`
+	} `mapstructure:"queue"`
 }
 
 type JWTConfig struct {
@@ -89,6 +92,7 @@ func Load() *Config {
 	v.SetDefault("execution_provider.isolation", "inprocess")
 	v.SetDefault("onnxruntime.lib_path", "")
 	v.SetDefault("onnxruntime.session_pool_size", 0)
+	v.SetDefault("queue.mode", "realtime")
 
 	err := v.ReadInConfig()
 	if err != nil {

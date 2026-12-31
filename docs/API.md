@@ -150,7 +150,7 @@ Application errors are JSON `{"error":"..."}`; health/metrics are plain.
 
 - `POST /api/v1/mgmt/system/reload` is a stub; use `POST /reload` (the CLI
   `reload` command now targets `/reload`).
-- The persistent queue is always on (see `docs/persistence.md`); the
-  documented `queue.mode` flag does not exist in code yet.
+- Persistent queue is opt-in via `queue.mode: durable` (default `realtime`,
+  see `docs/persistence.md`).
 - Model load/unload handlers call the engine directly rather than going
   through `ModelManager`; the default model manager is used for `ListModels`.

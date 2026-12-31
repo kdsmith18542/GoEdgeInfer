@@ -221,3 +221,40 @@ func TestNewServerWithConfig_UnsupportedIsolation(t *testing.T) {
 		t.Fatal("expected unsupported execution_provider.isolation error")
 	}
 }
+
+func TestNewServerWithConfig_UnsupportedQueueMode(t *testing.T) {
+	cfg := &config.Config{
+		Pipeline:       []map[string]interface{}{},
+		ServerPort:     "0",
+		WorkerPoolSize: 1,
+		ModelPath:      "testdata/test_model.onnx",
+	}
+	cfg.Queue.Mode = "bogus"
+	if _, err := NewServerWithConfig(cfg); err == nil {
+		t.Fatal("expected unsupported queue.mode error")
+	}
+}
+
+func TestNewServerWithConfig_DurableQueue(t *testing.T) {
+	tmpDir := t.TempDir()
+	_ = os.Setenv("GOEDGEINFER_QUEUE_PATH", tmpDir)
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_QUEUE_PATH") }()
+	_ = os.Setenv("GOEDGEINFER_GRPC_ADDR", randomPort())
+	defer func() { _ = os.Unsetenv("GOEDGEINFER_GRPC_ADDR") }()
+	cfg := &config.Config{
+		Pipeline:       []map[string]interface{}{},
+		ServerPort:     "0",
+		WorkerPoolSize: 1,
+		ModelPath:      "testdata/test_model.onnx",
+	}
+	cfg.Queue.Mode = "durable"
+	srv, err := NewServerWithConfig(cfg)
+	if err != nil {
+		t.Fatalf("durable queue server: %v", err)
+	}
+	defer srv.ShutdownFunc()
+	entries, err := os.ReadDir(tmpDir)
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("expected BadgerDB queue files in %s: entries=%d err=%v", tmpDir, len(entries), err)
+	}
+}
