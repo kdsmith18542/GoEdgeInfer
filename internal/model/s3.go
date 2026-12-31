@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/config"
 	"github.com/minio/minio-go/v7"
@@ -14,6 +15,10 @@ import (
 
 // DownloadModelFromS3 downloads a model file from S3/MinIO to a local path
 func DownloadModelFromS3(ctx context.Context, endpoint, bucket, accessKey, secretKey, region string, useSSL bool, objectKey, destPath string) error {
+	if strings.TrimSpace(destPath) == "" || strings.Contains(destPath, "..") || strings.ContainsRune(destPath, 0) {
+		return errors.New("invalid destination path")
+	}
+	destPath = filepath.Clean(destPath)
 	client, err := minio.New(endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(accessKey, secretKey, ""),
 		Secure: useSSL,
@@ -99,6 +104,10 @@ func DeleteModelFromS3(ctx context.Context, cfg *config.Config, objectKey string
 
 // UploadModelToS3 uploads a local file to S3/MinIO
 func UploadModelToS3(ctx context.Context, cfg *config.Config, localPath, objectKey string) error {
+	if strings.TrimSpace(localPath) == "" || strings.Contains(localPath, "..") || strings.ContainsRune(localPath, 0) {
+		return errors.New("invalid local path")
+	}
+	localPath = filepath.Clean(localPath)
 	client, err := minio.New(cfg.S3.Endpoint, &minio.Options{
 		Creds:  credentials.NewStaticV4(cfg.S3.AccessKey, cfg.S3.SecretKey, ""),
 		Secure: cfg.S3.UseSSL,
