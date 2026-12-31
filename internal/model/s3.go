@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -57,17 +58,25 @@ func ListRemoteModelsS3(ctx context.Context, cfg *config.Config) ([]string, erro
 	return models, nil
 }
 
-// CleanupLocalModelCache removes model files in the given directory not in use
+// CleanupLocalModelCache removes model files in the given absolute directory
+// that are not present in keepPaths.
 func CleanupLocalModelCache(cacheDir string, keepPaths map[string]struct{}) error {
+	if !filepath.IsAbs(cacheDir) {
+		return errors.New("cache directory must be an absolute path")
+	}
+	// Normalize from the filesystem root so ".." components cannot escape the
+	// intended directory layout before reading and deleting entries.
+	cacheDir = filepath.Clean("/" + cacheDir)
 	entries, err := os.ReadDir(cacheDir)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		if entry.IsDir() {
+		name := entry.Name()
+		if entry.IsDir() || !filepath.IsLocal(name) {
 			continue
 		}
-		fullPath := filepath.Join(cacheDir, entry.Name())
+		fullPath := filepath.Join(cacheDir, name)
 		if _, keep := keepPaths[fullPath]; !keep {
 			_ = os.Remove(fullPath)
 		}

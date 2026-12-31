@@ -643,6 +643,10 @@ func (a *API) ListRemoteModels(c *gin.Context) {
 
 // CleanupModelCache cleans up the local model cache
 func (a *API) CleanupModelCache(c *gin.Context) {
+	if !requireRole(c, "admin", "ops") {
+		return
+	}
+	a.auditLog(c, "cleanup_model_cache", nil)
 	var req CleanupCacheRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
@@ -662,6 +666,10 @@ func (a *API) CleanupModelCache(c *gin.Context) {
 
 // DeleteRemoteModel handles deleting a model from the remote S3/MinIO registry
 func (a *API) DeleteRemoteModel(c *gin.Context) {
+	if !requireRole(c, "admin", "ops") {
+		return
+	}
+	a.auditLog(c, "delete_remote_model", nil)
 	var req DeleteRemoteModelRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})
@@ -678,6 +686,10 @@ func (a *API) DeleteRemoteModel(c *gin.Context) {
 
 // UploadRemoteModel handles uploading a model to the remote S3/MinIO registry
 func (a *API) UploadRemoteModel(c *gin.Context) {
+	if !requireRole(c, "admin", "ops") {
+		return
+	}
+	a.auditLog(c, "upload_remote_model", nil)
 	var req UploadRemoteModelRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request"})

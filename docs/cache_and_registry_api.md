@@ -7,7 +7,9 @@ All routes require the `X-API-Key` header (or `api_key` query parameter) and
 are rate-limited process-wide. When `jwt.enabled` is true they also require a
 Bearer JWT satisfying the configured claims (`RequireRole`/`RequireScope`);
 `GET .../models` additionally checks that the JWT role is `admin` or `ops`.
-When JWT is disabled they are protected by the API key alone.
+When JWT is disabled they are protected by the API key alone. Mutating routes
+(`cleanup`, `delete`, `upload`) require the JWT role to be `admin` or `ops`
+when JWT is enabled and write an audit entry.
 
 ## List remote models
 
@@ -30,7 +32,9 @@ When JWT is disabled they are protected by the API key alone.
   ```json
   { "status": "cache_cleaned" }
   ```
-- Deletes files in `cache_dir` that are not in `keep`.
+- Deletes regular files in `cache_dir` (absolute path required) that are not
+  in `keep`; subdirectories are skipped and paths are normalized from the
+  filesystem root so `..` cannot escape the cleaned directory.
 
 ## Delete / upload remote model
 
