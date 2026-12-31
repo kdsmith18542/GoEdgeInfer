@@ -1,6 +1,7 @@
 // Command edgegateway is a small model-aware OpenAI-compatible edge proxy:
 // native tool calls for native-tool models, constrained JSON for non-native
-// models, with schema validation and optional repair.
+// models, with schema validation, optional repair, and an optional allowlisted
+// server-side tool loop.
 package main
 
 import (
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/gateway"
@@ -19,17 +21,34 @@ func main() {
 	model := flag.String("model", "", "default model name for strategy auto-selection")
 	strategy := flag.String("strategy", "auto", "auto, native, constrained_json, or adapted_text")
 	repair := flag.Int("repair-attempts", 1, "retry attempts after invalid/missing tool call")
+	executeTools := flag.Bool("execute-tools", false, "enable allowlisted server-side tool execution loop")
+	builtinTools := flag.String("builtin-tools", "echo,get_time", "comma-separated built-in tools to allow when --execute-tools is set")
+	maxToolRounds := flag.Int("max-tool-rounds", 3, "maximum server-side tool execution rounds")
 	flag.Parse()
 
 	gw, err := gateway.NewGateway(*upstream, *model, *strategy, *repair)
 	if err != nil {
 		log.Fatal(err)
 	}
+	gw.ExecuteTools = *executeTools
+	gw.MaxToolRounds = *maxToolRounds
+	if *executeTools && strings.TrimSpace(*builtinTools) != "" {
+		var names []string
+		for _, n := range strings.Split(*builtinTools, ",") {
+			if n = strings.TrimSpace(n); n != "" {
+				names = append(names, n)
+			}
+		}
+		if err := gw.RegisterBuiltinTools(names...); err != nil {
+			log.Fatal(err)
+		}
+	}
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           gw.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	fmt.Printf("edgegateway listening on %s -> %s (strategy=%s, repair=%d)\n", *listen, *upstream, *strategy, *repair)
+	fmt.Printf("edgegateway listening on %s -> %s (strategy=%s, repair=%d, execute-tools=%v, builtins=%s, max-rounds=%d)\n",
+		*listen, *upstream, *strategy, *repair, *executeTools, *builtinTools, *maxToolRounds)
 	log.Fatal(srv.ListenAndServe())
 }

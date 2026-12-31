@@ -60,7 +60,9 @@ Current code:
 - `internal/schema/validator.go` — JSON Schema-subset validation.
 - `internal/gateway` + `cmd/edgegateway` — model-aware OpenAI-compatible
   non-streaming proxy: native tools for native models (Qwen/LFM3/Gemma/
-  Granite), constrained JSON for non-native (SmolLM), validation + repair.
+  Granite), constrained JSON for non-native (SmolLM), validation + repair,
+  optional allowlisted tool loop (RegisterTool/builtins echo/get_time;
+  unregistered calls returned to client, no arbitrary execution).
 - `cmd/schemaeval` — 22-case + 25-tool catalog eval harness with raw/native-
   adapted/adapted/constrained/repair modes and RSS sampling.
 - `scripts/schema_eval_cases.jsonl`, `scripts/gen_catalog_eval.py`,
