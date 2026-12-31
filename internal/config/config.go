@@ -32,8 +32,9 @@ type Config struct {
 	} `mapstructure:"s3"`
 	APIKey                string `mapstructure:"api_key"`
 	SignatureVerification struct {
-		Enabled      bool   `mapstructure:"enabled"`
-		PublicKeyPem string `mapstructure:"public_key_pem"`
+		Enabled         bool   `mapstructure:"enabled"`
+		RequireManifest bool   `mapstructure:"require_manifest"`
+		PublicKeyPem    string `mapstructure:"public_key_pem"`
 	} `mapstructure:"signature_verification"`
 	TLS TLSConfig `mapstructure:"tls"`
 	JWT struct {

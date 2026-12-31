@@ -26,6 +26,7 @@ api_key: "changeme-supersecret-key"
 # Secrets (keys, certs) come from env/vault — never the repo. See SECURITY.md.
 signature_verification:
   enabled: false
+  require_manifest: false # when true, require signed manifest.json (no legacy <file>.sig fallback)
   public_key_pem: "" # e.g. /run/secrets/signing_pub.pem
 tls:
   enabled: false

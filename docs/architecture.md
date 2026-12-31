@@ -98,10 +98,14 @@ sequentially on the ONNX path (plan.md A5); real dynamic batching is B3.
 
 `ModelManager` (`internal/model`): `id:version` keys, local path or
 `s3://bucket/key` download, SHA256 recorded at load. When
-`signature_verification.enabled` is true, `LoadModel` verifies `<path>.sig`
-(base64 RSA-PSS SHA-256) with an RSA public key (≥3072 bits) **before**
-registering the model; failures leave the model absent. Dead ECDSA helper was
-removed (A5.2, 2026-12-31). Hugging Face pulls planned (B4).
+`signature_verification.enabled` is true, `LoadModel` verifies either a signed
+model-directory manifest (`manifest.json` + `manifest.json.sig`, RSA-PSS
+SHA-256 over raw manifest bytes, listing relative paths + SHA-256) when
+present, or legacy `<path>.sig` (unless `require_manifest: true`) with an RSA
+public key (≥3072 bits) **before** registering the model; failures leave the
+model absent. Manifest parsing rejects traversal/absolute/duplicate paths,
+unknown fields, and unlisted model files. Dead ECDSA helper was removed (A5.2,
+2026-12-31). Hugging Face pulls planned (B4).
 
 The default server wiring's `api.ModelManager` (`internal/app`) delegates
 `ListModels` to the engine; model load/unload/info handlers call the engine

@@ -217,6 +217,8 @@ done 2026-12-31; gRPC API-key metadata auth (unary/stream interceptors) with
 bufconn tests, reflection explicitly not registered (tested); pinned
 `govulncheck v1.11.0` in CI (locally: no vulnerabilities); `/api/v1/models`
 delegates to engine, versioned unload honors `:version`, CLI `reload` hits
-`/reload`, docs synced. Still open from
-A5.6: model worker isolation, signed model-directory manifests, governance,
-Docker image build verification on a Docker host; docs must match code.
+`/reload`, docs synced; signed model-directory manifests (`manifest.json` +
+`.sig`, traversal/duplicate/unknown-field rejection, `require_manifest`
+option, legacy `.sig` fallback) verified before registration with tests. Still
+open from A5.6: model worker isolation, governance, Docker image build
+verification on a Docker host; docs must match code.

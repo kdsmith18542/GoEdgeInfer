@@ -85,7 +85,8 @@ Qwen 22-case 21/22 and 50-case 47/50, LFM3 22/22; Smol constrained 6/22.
   TFLite cgo/mock.
 - `internal/model`: version registry/SHA256/S3 download; RSA-PSS SHA-256 model
   signature verification wired before registration when enabled (public key
-  ≥3072 bits, base64 `<path>.sig`).
+  ≥3072 bits; signed directory `manifest.json` + `.sig` or legacy `<path>.sig`,
+  optional `require_manifest`).
 - `internal/api`, `internal/grpcapi`, `internal/worker`:
   HTTP `/api/v1` + gRPC server, worker pool, always-on BadgerDB queue.
 - `internal/middleware`: API key, optional JWT/role checks, process-wide rate
@@ -100,7 +101,9 @@ are removed.
 - No secrets in repo (see `SECURITY.md`); historical dummy TLS fixtures were
   synthetic placeholders, never usable.
 - Model signature verification is wired (RSA-PSS ≥3072-bit key, verify before
-  register, failed models not retrievable; dead ECDSA removed).
+  register, failed models not retrievable; dead ECDSA removed; signed
+  model-directory manifests with traversal/duplicate rejection and optional
+  `require_manifest`).
 - Go bumped to 1.27.5 and ONNX Runtime to 1.32.0 (≥1.27 floor) in CI/scripts/
   Dockerfile; TLS defaults negotiate X25519MLKEM768 (tested). Dependencies
   upgraded for Dependabot advisories. Dockerfile installs pinned protoc Go
