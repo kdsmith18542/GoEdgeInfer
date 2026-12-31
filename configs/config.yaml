@@ -37,6 +37,11 @@ jwt:
   require_role: "admin"
   require_scope: "manage"
 
+# Queue mode: "realtime" (default, in-memory dispatch) or "durable" (BadgerDB
+# persistence of pending tasks at GOEDGEINFER_QUEUE_PATH, default ./data/queue)
+queue:
+  mode: "realtime"
+
 # Execution provider for ONNX Runtime inference
 # type: "cpu", "cuda", or "tensorrt"
 # device_id: GPU device index (0 = primary GPU)

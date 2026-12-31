@@ -17,7 +17,7 @@ internal/
   inference/    Engine interface; onnxruntime, tflite cgo/mock engines
   model/        ModelManager: registry, versioning, SHA256, S3 download
   worker/       goroutine pool, dispatch, pipeline execution
-  persistence/  BadgerDB persistent queue (currently always wired in app)
+  persistence/  BadgerDB durable queue (opt-in via queue.mode=durable)
   processing/   config-defined pre/post pipeline steps
   middleware/   X-API-Key → (mgmt) JWT/RBAC → rate limit → request id
   security/     RSA-PSS model verifier (wired in ModelManager when enabled)
@@ -48,10 +48,9 @@ Notes:
   `/metrics`; `/api/v1/public/health` therefore requires an API key too.
 - Rate limiting is a process-wide token bucket (10 rps / burst 20), not
   per-key. Per-key limits are not implemented (and are not a billing feature).
-- The app currently wires `persistence.NewPersistentQueue` and passes it to
-  the worker pool unconditionally on every request. The `queue.mode`
-  realtime/durable pivot is documented and planned (plan.md B5) but **not
-  implemented yet**.
+- `queue.mode: realtime` (default) passes no persistent queue; `durable`
+  opens BadgerDB at `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`) and
+  persists/acknowledges each task (see `docs/persistence.md`).
 - The worker pool runs the configured processing pipeline before and after
   inference. The API handler also converts flat inputs to `[]float32`.
 
@@ -87,15 +86,14 @@ sequentially on the ONNX path (plan.md A5); real dynamic batching is B3.
 
 ## Queue modes (intended vs current)
 
-- **Current code:** `internal/app.NewServerWithConfig` always opens BadgerDB
-  at `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`) and passes it to the
-  worker pool; `Submit` persists each task with a unique ID and workers
-  acknowledge/delete it on completion (success or error). Startup runs
-  `RecoverFromPersistentQueue`, which lists pending tasks without deleting and
-  preserves model versions until acknowledged.
-- **Documented/planned pivot:** `realtime` default (in-memory dispatch) vs
-  opt-in `durable` BadgerDB mode (`queue.mode`). Planned as plan.md B5; no
-  `queue.mode` config field exists today.
+- **realtime (default):** in-memory worker-pool dispatch only; no BadgerDB
+  opened and no disk write on the request path.
+- **durable (opt-in `queue.mode: durable`):** `NewServerWithConfig` opens
+  BadgerDB at `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`); `Submit`
+  persists each task with a unique ID and workers acknowledge/delete it on
+  completion (success or error). Startup runs `RecoverFromPersistentQueue`,
+  which lists pending tasks without deleting and preserves model versions
+  until acknowledged.
 
 ## Model worker isolation
 

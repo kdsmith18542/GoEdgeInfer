@@ -15,8 +15,8 @@ Implemented metrics:
 - `goedgeinfer_model_load_duration_seconds{model_id,version}` — histogram
 - `goedgeinfer_model_unload_total{model_id,version,status}` — counter
 - `goedgeinfer_queue_depth` — gauge, set on worker submit and task
-  acknowledgement from the persistent queue length (currently always-on queue,
-  see `docs/persistence.md`)
+  acknowledgement from the persistent queue length in `queue.mode: durable`
+  (see `docs/persistence.md`)
 - `goedgeinfer_tokens_in_total{api_key_id,model_id}` — **planned (C1), not
   implemented**
 - `goedgeinfer_tokens_out_total{api_key_id,model_id}` — **planned (C1), not
