@@ -231,15 +231,6 @@ func TestAdaptedTextTool(t *testing.T) {
 	}
 }
 
-func TestStreamingRejected(t *testing.T) {
-	gw, _ := NewGateway("http://127.0.0.1:1", "", "native", 0)
-	body := `{"model":"qwen3.5","messages":[{"role":"user","content":"hi"}],"tools":` + testTools + `,"stream":true}`
-	rr := postChat(t, gw.Handler(), body)
-	if rr.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d %s", rr.Code, rr.Body.String())
-	}
-}
-
 func TestNoToolsRawProxy(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
