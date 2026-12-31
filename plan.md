@@ -202,6 +202,8 @@ Keep CI green and security honest: Dockerfile proto codegen/plugins fixed
 (2026-12-31; image not built locally — no Docker daemon), RSA-PSS signature
 verify-before-register wired with 3072-bit floor and dead ECDSA removed
 (2026-12-31); Go 1.27.5 + PQ TLS test, ORT 1.32.0 floor, dependency upgrades
-done 2026-12-31. Still open from A5.6: model worker isolation, signed
-model-directory manifests, gRPC reflection/auth hardening, govulncheck in CI,
+done 2026-12-31; gRPC API-key metadata auth (unary/stream interceptors) with
+bufconn tests, reflection explicitly not registered (tested); pinned
+`govulncheck v1.11.0` in CI (locally: no vulnerabilities). Still open from
+A5.6: model worker isolation, signed model-directory manifests, governance,
 Docker image build verification on a Docker host; docs must match code.

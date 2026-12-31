@@ -25,7 +25,11 @@
   `admin`; `/api/v1/mgmt/remote/models` uses `requireRole(c, "admin", "ops")`.
   Other management handlers rely on the middleware's configured claims.
 - When JWT is disabled, `/api/v1/mgmt/*` is protected only by the API key.
-- gRPC has no auth middleware currently; see `docs/API.md`.
+- gRPC enforces the same `api_key` via `x-api-key` metadata on unary and
+  streaming RPCs (constant-time compare; `Unauthenticated` on failure) when
+  `api_key` is configured. gRPC server reflection is not registered. The gRPC
+  listener is plaintext; front it with TLS or bind loopback before exposure;
+  see `docs/API.md`.
 
 Example JWT claims:
 

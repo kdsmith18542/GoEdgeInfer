@@ -75,7 +75,8 @@
   small-model structured-output path.
 - Fix remaining pre-pivot hygiene if paths kept: Docker image build
   verification on a host with Docker daemon; A5.6 model worker isolation /
-  signed manifests / gRPC auth+reflection / govulncheck.
+  signed manifests / governance (gRPC API-key auth + reflection-disabled tests,
+  and pinned govulncheck in CI, are done).
 
 ## Later — only if evidence shows a gap
 
