@@ -99,7 +99,9 @@ orchestration, training foundation models.
   receives raw arrays. `metrics.RegisterSysMetrics()` now called from
   `NewServerWithConfig`, exposing CPU/memory/disk gauges (tested). CLI
   `--token` / `GOEDGEINFER_TOKEN` sends `Authorization: Bearer` for management
-  endpoints when JWT is enabled (tested).
+  endpoints when JWT is enabled (tested). Cleanup: removed stale
+  `.github/chatmodes` files; default `configs/config.yaml` ships empty pipeline
+  (shared pre/post list previously errored on ordinary models).
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`

@@ -94,6 +94,9 @@
     registration.
   - CLI JWT support: `--token` / `GOEDGEINFER_TOKEN` sends `Authorization:
     Bearer` alongside `X-API-Key` (tested end-to-end against httptest).
+  - Cleanup: removed stale `.github/chatmodes/` prompt files; default
+    `configs/config.yaml` uses `pipeline: []` (shared pre/post list previously
+    errored on ordinary models); docs/pipeline updated.
 
 ## Now — prove the schema/constraint layer
 

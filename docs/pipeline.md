@@ -1,13 +1,15 @@
 # GoEdgeInfer Pipeline Configuration and Usage
 
-> Verified against `internal/processing/pipeline.go` on 2026-12-30.
+> Verified against `internal/processing/pipeline.go` and `configs/config.yaml`; updated 2026-12-31.
 
 The top-level `pipeline` list in `configs/config.yaml` defines pre/post
 processing steps. Each step has a `type` and optional `params`.
 
-## Example
+## Example (illustrative post-processing chain)
 
 ```yaml
+# Do not paste this whole chain into the shared pipeline list unless your model
+# expects the same transformation on input AND output; see Usage behavior.
 pipeline:
   - type: "normalize"
     params: {}
@@ -43,11 +45,11 @@ Unsupported step types return an error from `Run`.
 - `internal/app` builds one `Pipeline` from the config and passes it to the
   worker pool (unless config reload swaps it via `UpdatePipeline`).
 - The worker runs that same pipeline on the input before `engine.Predict` and
-  on the output after it. The default `configs/config.yaml` therefore applies
-  all four steps both pre- and post-inference; in practice this default
-  pipeline type-errors on ordinary float inputs after `apply_threshold` turns
-  them into `[]int` unless the step list is tailored per deployment. Configure
-  a pipeline appropriate for your model (or an empty list) and check the
+  on the output after it. The default `configs/config.yaml` ships an empty
+  pipeline (`pipeline: []`) so the default server does not type-error; the
+  four-step example above is an output-chain illustration and must be tailored
+  if used because the same list applies pre- and post-inference. Configure a
+  pipeline appropriate for both directions (or leave it empty) and check the
   logs/tests.
 - The HTTP `api.API.pipeline` field exists for the unused `Infer` handler, but
   `NewAPI` does not set it in server wiring; the worker pipeline is the active
