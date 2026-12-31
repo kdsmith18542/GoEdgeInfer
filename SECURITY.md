@@ -1,29 +1,87 @@
 # Security Policy
 
+## Supported versions
+
+GoEdgeInfer is pre-1.0 and has no tagged releases yet. Security fixes are
+applied to the latest commit on `master` only; older commits and side branches
+are unsupported.
+
+## Reporting a vulnerability
+
+Please report suspected vulnerabilities privately through GitHub's private
+vulnerability reporting:
+
+<https://github.com/kdsmith18542/GoEdgeInfer/security/advisories/new>
+
+In the GitHub UI: **Security → Advisories → Report a vulnerability**.
+
+- Do **not** open a public issue, discussion, or pull request for a suspected
+  vulnerability.
+- Do **not** include secrets, tokens, private keys, or live exploit details in
+  public issues or logs.
+- Include the affected commit, component/route, reproduction steps, impact,
+  and any suggested fix or patch you can share.
+
+This is a best-effort, solo-maintained project. We aim to acknowledge reports
+within 3 business days and provide an initial assessment within 7 business
+days, and we will coordinate disclosure timing with you.
+
+**Safe harbor:** good-faith security research that avoids privacy violations,
+data destruction, service disruption, and social engineering is welcome. Do
+not test against deployments you do not own or lack permission to test.
+
+**Scope:** this repository and its default configuration. Out of scope:
+third-party services and dependencies (report upstream), denial-of-service via
+resource exhaustion on deployments you do not own, findings that require
+compromised credentials or host access, and missing hardening headers without
+a demonstrated impact.
+
 ## Secrets
 
 - **No secrets in the repo. Ever.** No API keys, private keys, TLS keys,
   wallet seeds, or tokens in code, configs, or history.
-- `configs/` must never contain `*.key` or `*.pem` private material. CI
-  fails the build if a private key is added (see `plan.md` A3).
-- Runtime secrets come from environment variables or a vault, documented in
-  `configs/config.yaml` comments (key names only, never values).
-- Note: test TLS keys were committed in 2026-05 and have been removed and
-  rotated. If you find any secret in history, rotate it and report it.
+- Runtime secrets must come from environment variables or a vault. The values
+  in `configs/config.yaml` (`changeme-supersecret-key`, `changeme-jwt-secret`,
+  `minioadmin`) are local-development placeholders and must be overridden in
+  any real deployment.
+- CI rejects tracked `*.key`/`*.pem` files and PEM private-key blocks.
+  GitHub-native secret scanning and push protection are enabled on the
+  repository, and `.github/workflows/security.yml` runs gitleaks over the
+  working tree and git history.
+- **Historical test fixtures (corrected record):** `configs/server.key`,
+  `configs/public_key.pem`, `configs/server.crt`, and `configs/ca.crt` were
+  synthetic placeholder fixtures added in the 2025-07 initial development
+  commits and removed from the tree in 2026-10. They contained obvious
+  markers (`blueprinttestkeyforserver` /
+  `randomtestservercertforblueprintdocsonly`) and were never usable
+  credentials; no rotation was required. They remain in git history, and
+  `.gitleaks.toml` allowlists those exact synthetic markers. (The previous
+  version of this file incorrectly said they were committed in 2026-05 and
+  rotated; see `plan.md` A5.4.)
+- If you ever find a real secret in the tree or history, treat it as
+  compromised: rotate it immediately and report it privately using the link
+  above.
 
-## Auth model
+## Current security model (as built, reviewed 2026-12-30)
 
-- Inference + model endpoints: `X-API-Key` header.
-- `/api/v1/mgmt/*`: JWT (when enabled) with `role`/`scope` claims → RBAC.
-- Rate limiting is per-key (global default 10 rps / burst 20 until C3).
-
-## Model integrity
-
-Models are SHA256-verified at load; ECDSA signature verification is
-available (`signature_verification` in config) and recommended for any
-model fetched from a remote registry.
-
-## Reporting
-
-Security issues: open a private security advisory on GitHub (not a public
-issue). Do not include secrets or exploit details in public issues.
+- `/health` and `/metrics` are unauthenticated.
+- All `/api/v1/*` routes — including `/api/v1/public/health` — require an
+  `X-API-Key` header (or `api_key` query parameter). Management routes under
+  `/api/v1/mgmt/*` additionally require a Bearer JWT when `jwt.enabled` is
+  true; role/scope claims are checked. `/api/v1/mgmt/system/config` is
+  admin-only.
+- Rate limiting is a single process-wide token bucket (10 rps, burst 20), not
+  per-key; per-key limits and quotas are planned in Phase C3.
+- Request IDs are added as `X-Request-ID`. Audit events are structured log
+  lines, not a durable audit store.
+- Model files are untrusted native-code inputs. **Model signature verification
+  is not currently enforced in production:** the RSA-PSS verifier in
+  `internal/security` is not wired into `ModelManager`, and the ECDSA helper in
+  `internal/model` is dead code that depends on metadata set only by tests.
+  `LoadModel` also registers models before verification. Phase A5.2 fixes this;
+  until then, restrict registry write access and verify model digests/
+  signatures out of band. SHA256 is computed at load for the loaded bytes.
+- The ONNX Runtime dependency is currently pinned at 1.22.0, below the A5.6
+  minimum of 1.27.0, and GGUF support is not implemented yet. See `plan.md`
+  Phase A.5 / A5.6 for the hardening required before exposing untrusted model
+  uploads.

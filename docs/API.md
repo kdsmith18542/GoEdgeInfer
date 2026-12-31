@@ -1,84 +1,128 @@
 # GoEdgeInfer API Reference
 
-Base URL: `http://localhost:8080`. All `/api/v1/*` paths (unless noted) require
-the `X-API-Key` header and are rate-limited (default 10 rps, burst 20; per-key
-quotas planned). Every response carries an `X-Request-ID`.
+Base URL: `http://localhost:8080`.
 
-> Verified against `internal/api/router.go`. The old version of this doc
-> described mock responses — those were replaced.
+> Verified against `internal/api/router.go`, `internal/api/handlers.go`, and
+> `internal/app/server.go` on 2026-12-30. Known defects are called out at the
+> bottom instead of being documented as working behavior.
+
+## Authentication, rate limiting, request IDs
+
+- `GET /health` and `GET /metrics`: no API key, no rate limit.
+- All other HTTP routes, **including `/api/v1/public/health`**, pass through
+  `APIKeyAuthMiddleware`: send `X-API-Key: <key>` (or `?api_key=<key>`).
+  Missing/wrong key returns `401 {"error":"invalid or missing API key"}`.
+- All routes under `/api/v1/*` use a process-wide token-bucket rate limiter
+  (10 requests/sec, burst 20) — not per-key. Exceeding it returns `429`.
+- Every `/api/v1/*` response carries an `X-Request-ID` header (echoed from the
+  request or generated).
+- Management routes under `/api/v1/mgmt/*` also require an
+  `Authorization: Bearer <JWT>` when `jwt.enabled` is true. The middleware
+  validates HS256 tokens signed with `jwt.secret` (RS256 code exists in the
+  middleware but the key is not wired through config) and checks
+  `jwt.issuer`, `jwt.audience`, `jwt.require_role`, and `jwt.require_scope`
+  when configured. A missing/invalid token returns `401`; a missing required
+  claim/role returns `403`.
 
 ## System
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| GET | `/health` | none | liveness probe |
-| GET | `/api/v1/public/health` | none | same, under versioned prefix |
+| GET | `/health` | none | liveness probe (`{"status":"ok"}`) |
 | GET | `/metrics` | none | Prometheus scrape |
+| GET | `/api/v1/public/health` | API key | same health check (still under global API-key middleware) |
+| POST | `/reload` | API key | legacy route on the server engine: signals config/pipeline reload (`{"status":"reload_triggered"}`; `429` if a reload is already pending). Not under `/api/v1`, not JWT-protected |
 
 ## Models
 
+All paths are under `/api/v1` and require the API key.
+
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| GET | `/api/v1/models` | — | list loaded `id:version` keys |
-| POST | `/api/v1/models` | `{"model_id","model_path","version?"}` | `model_path` may be `s3://bucket/key`; SHA256 verified, ECDSA sig verified if enabled |
-| GET | `/api/v1/models/:model_id` | — | info (latest or unversioned) |
-| DELETE | `/api/v1/models/:model_id` | — | unload |
-| GET | `/api/v1/models/:model_id/versions/:version` | — | info for a version |
-| DELETE | `/api/v1/models/:model_id/versions/:version` | — | unload a version |
+| GET | `/models` | — | `{"models":[...]}` — see known gap below |
+| POST | `/models` | `{"model_id":"id","model_path":"/path","version":"optional"}` | loads via the engine; `model_path` may be `s3://bucket/key` (download support is in `ModelManager`, but the default ONNX load path calls `LoadModelWithTracing` directly). Returns `200 {"model_id","version","status":"model_loaded"}`, `409` if already loaded, `500` on load error |
+| GET | `/models/:model_id` | — | model info; `404` if not found |
+| DELETE | `/models/:model_id` | — | unload; `200 {"status":"success","message":"model <id> unloaded successfully"}`, `404` if not found |
+| GET | `/models/:model_id/versions/:version` | — | version-specific model info |
+| DELETE | `/models/:model_id/versions/:version` | — | version-specific unload route (see known gap) |
 
-Model IDs and versions must not contain `:`.
+Model IDs and versions must not contain `:` (enforced by the ONNX engine's
+`modelKey`; empty IDs rejected).
 
 ## Inference
 
+All paths are under `/api/v1` and require the API key.
+
 | Method | Path | Body |
 |---|---|---|
-| POST | `/api/v1/infer/:model_id` | `{"input":[…] \| {name:[…],…}, "version?":…}` |
-| POST | `/api/v1/infer/:model_id/versions/:version` | same |
-| POST | `/api/v1/infer/batch/:model_id` | `{"inputs":[…]}` |
-| POST | `/api/v1/infer/batch/:model_id/versions/:version` | same |
+| POST | `/infer/:model_id` | `{"input": [...], "version":"optional", "model_id":"optional"}` |
+| POST | `/infer/:model_id/versions/:version` | same; path version is used |
+| POST | `/infer/batch/:model_id` | `{"inputs":[...]}` (`?version=` query supported) |
+| POST | `/infer/batch/:model_id/versions/:version` | same; path version is used |
 
-Response:
+For `Predict`, if `model_id` is supplied in the body it must match the path.
+The HTTP handler converts a flat JSON number array to `[]float32` before
+submitting to the worker pool; a named input map is passed through untouched
+for multi-input models (`{"input":{"x":[...],"mask":[...]}}`). Quantized
+int8/uint8 and other tensor dtypes are supported by the ONNX engine
+(plan.md A4); the HTTP JSON conversion path above always produces float32 for
+bare arrays.
+
+Single prediction response:
 
 ```json
 {
   "model_id": "mnist",
+  "version": "",
   "output": { "data": [0.01, 0.97, 0.02], "shape": [3], "model_id": "mnist" },
   "metadata": { "engine": "onnxruntime", "latency_ms": 4 },
   "latency_ms": 4
 }
 ```
 
-`input` accepts `[]float32` (flat), `[][]float32` (flattened), `[]float64`,
-`[]int8`/`[]uint8`/`[]int32`/`[]int64`, or `[]bool` (converted to the tensor
-dtype read from the model). For multi-input models pass a map keyed by input
-tensor name: `{"input": {"x": […], "mask": […]}}` — a bare slice is shorthand
-for single-input models. Quantized int8/uint8 tensors load and run (plan.md
-A4).
+Batch response (`/infer/batch/...`):
 
-**Batching note:** `/infer/batch/:model_id` runs inputs **sequentially**, one
-session run each — it is not a fused batch and gains no throughput over
+```json
+{
+  "model_id": "mnist",
+  "version": "",
+  "outputs": [ { "model_id": "mnist", "output": { }, "latency_ms": 2 } ],
+  "latency_ms": 5,
+  "batch_size": 1
+}
+```
+
+**Batching note:** batch inference runs inputs **sequentially**, one worker
+task/session run each; it is not a fused batch and gains no throughput over
 concurrent single predicts. Real dynamic batching is plan.md B3.
 
-## Management (`/api/v1/mgmt`, JWT when enabled)
+## Management (`/api/v1/mgmt`, API key + JWT when `jwt.enabled`)
 
-| Method | Path | Notes |
-|---|---|---|
-| GET | `/mgmt/remote/models` | list remote registry |
-| POST | `/mgmt/remote/upload` | `{"local_path","object_key"}` |
-| POST | `/mgmt/remote/delete` | `{"object_key"}` — irreversible |
-| POST | `/mgmt/remote/cleanup` | `{"cache_dir","keep":[…]}` |
-| POST | `/mgmt/system/reload` | reload config/models |
-| GET | `/mgmt/system/config` | admin role only |
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| GET | `/mgmt/remote/models` | — | `{"remote_models":[...]}`; handler allows JWT roles `admin`/`ops` |
+| POST | `/mgmt/remote/upload` | `{"local_path":"...","object_key":"..."}` | `{"status":"remote_model_uploaded"}` |
+| POST | `/mgmt/remote/delete` | `{"object_key":"..."}` | irreversible; `{"status":"remote_model_deleted"}` |
+| POST | `/mgmt/remote/cleanup` | `{"cache_dir":"...","keep":["..."]}` | `{"status":"cache_cleaned"}` |
+| POST | `/mgmt/system/reload` | — | currently returns `{"status":"reloaded"}` without performing a reload (use server `POST /reload` for the wired reload signal) |
+| GET | `/mgmt/system/config` | — | admin only when JWT enabled; returns JWT config + version info |
+
+When JWT is disabled, `/api/v1/mgmt/*` is protected only by the API key.
+Remote model operations read S3 settings via `config.Load()` at request time.
 
 ## gRPC
 
-`proto/infer.proto` — `GoEdgeInferService`:
+`proto/infer.proto` — `GoEdgeInferService` on `:50051` (override with
+`GOEDGEINFER_GRPC_ADDR`):
 
 - `Infer(InferRequest) → InferResponse` (unary)
-- `StreamInfer(stream InferRequest) → stream InferResponse` (bidi, for
-  audio/video frame streams)
+- `StreamInfer(stream InferRequest) → stream InferResponse` (bidirectional)
 
-## OpenAI-compatible [PLANNED — Phase B]
+The gRPC server currently uses `input_floats` only and does **not** enforce
+the API key/JWT middleware; bind it to loopback or put an authenticating proxy
+in front until auth is added.
+
+## OpenAI-compatible [PLANNED — Phase B2]
 
 | Method | Path | Notes |
 |---|---|---|
@@ -90,6 +134,22 @@ Acceptance: OpenAI Python SDK works with only `base_url` changed.
 
 ## Errors
 
-`400` malformed input · `401` missing/invalid API key · `403` JWT role
-insufficient · `404` model not found · `429` rate limited · `500` inference
-failure. All errors are JSON: `{"error":"…"}`.
+`400` malformed input · `401` missing/invalid API key or JWT · `403` JWT
+role/scope insufficient · `404` model not found · `409` model already loaded ·
+`429` rate limited · `500` inference/load failure · `504` request timeout.
+Application errors are JSON `{"error":"..."}`; health/metrics are plain.
+
+## Known gaps (2026-12-30 review)
+
+- `GET /api/v1/models` calls `api.ModelManager.ListModels()`; the default
+  server wiring (`internal/app/server.go` `defaultModelManager`) currently
+  returns placeholder values (`model1`, `model2`) instead of the engine's
+  loaded models.
+- `DELETE /api/v1/models/:model_id/versions/:version` is registered, but
+  `UnloadModel` ignores the `:version` path parameter and unloads the
+  unversioned key.
+- `POST /api/v1/mgmt/system/reload` is a stub; see `POST /reload`.
+- Model signature verification is not wired in production; see `SECURITY.md`
+  and plan.md A5.2.
+- The persistent queue is always on (see `docs/persistence.md`); the
+  documented `queue.mode` flag does not exist in code yet.

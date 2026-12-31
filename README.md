@@ -13,14 +13,23 @@ HTTP or gRPC, pay per use.
 
 - **Engines:** ONNX Runtime (real inference, CPU + optional CUDA; float and
   quantized int8/uint8 dtypes; single- and multi-input models; per-model
-  session pool for concurrent requests), TensorFlow Lite (cgo + mock).
-  GGUF/llama.cpp backend is planned (see `plan.md` B1).
-- **Model management:** versioned load/unload, SHA256 integrity check, ECDSA
-  signature verification, S3/MinIO registry, Hugging Face pulls planned.
+  session pool for concurrent requests), TensorFlow Lite (cgo behind the
+  `tflite` build tag + mock for tests). GGUF/llama.cpp backend is planned
+  (see `plan.md` B1).
+- **Model management:** versioned load/unload, SHA256 integrity check,
+  S3/MinIO registry. Signature verification code exists but is **not wired
+  into production loading yet** (plan.md A5.2). Hugging Face pulls planned.
 - **Serving:** HTTP REST (`/api/v1`), gRPC (`GoEdgeInferService`), worker pool
-  with optional BadgerDB durable queue, dynamic batching planned.
-- **Ops:** API-key + JWT + RBAC auth, per-key rate limiting, Prometheus
-  metrics, OpenTelemetry tracing, `goedgeinferctl` CLI, Docker image.
+  with BadgerDB persistent queue (currently always-on; opt-in `queue.mode` is
+  plan.md B5), dynamic batching planned (B3).
+- **Ops:** API-key auth, optional JWT + role/scope checks on management
+  routes, a process-wide rate limiter (10 rps / burst 20; per-key quotas
+  planned C3), Prometheus metrics, OpenTelemetry stdout tracing,
+  `goedgeinferctl` CLI, CUDA/Pascal Dockerfile.
+
+Phase A.5 (December 2026 hardening) is in progress; `plan.md` and
+`docs/roadmap.md` track what is actually done. Trust the code and those status
+notes over any older doc claims.
 
 ## Quickstart
 
@@ -29,47 +38,59 @@ HTTP or gRPC, pay per use.
 #    configs/config.yaml, or install to a well-known path (see plan.md A2)
 export ORT_LIB_PATH=/usr/local/lib/libonnxruntime.so
 
-# 2. Run
+# 2. Review configs/config.yaml: the tracked dev config sets
+#    execution_provider.type: cuda and placeholder secrets. For CPU-only use,
+#    set execution_provider: {type: cpu} and override api_key/s3 secrets.
 go run ./cmd --config configs/config.yaml
-# or: docker build -t goedgeinfer . && docker run -p 8080:8080 goedgeinfer
+# Docker: the checked-in Dockerfile builds a CUDA/Pascal (sm_60/61) image;
+# see plan.md A5.1/A5.6 before relying on a fresh-clone Docker build.
+# docker build -t goedgeinfer . && docker run --gpus all -p 8080:8080 goedgeinfer
 
-# 3. Load a model (needs X-API-Key, see configs/config.yaml)
+# 3. Load a model (KEY must match api_key in config; dev default shown)
+export KEY=changeme-supersecret-key
 curl -X POST localhost:8080/api/v1/models \
-  -H 'X-API-Key: $KEY' -H 'Content-Type: application/json' \
+  -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
   -d '{"model_id":"mnist","model_path":"/models/mnist.onnx"}'
 
 # 4. Predict
 curl -X POST localhost:8080/api/v1/infer/mnist \
-  -H 'X-API-Key: $KEY' -H 'Content-Type: application/json' \
+  -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
   -d '{"input":[0.1,0.2,0.3]}'
 ```
 
-Full route table: `docs/API.md`. CLI usage: `docs/cli.md`.
+Full route table and known gaps: `docs/API.md`. CLI usage: `docs/cli.md`.
 
-## API surface (current)
+## API surface (current router)
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | GET | `/health`, `/metrics` | none | liveness, Prometheus |
+| GET | `/api/v1/public/health` | API key | health check (still under API-key middleware) |
 | GET/POST | `/api/v1/models…` | API key | list / load / info / unload (versioned) |
-| POST | `/api/v1/infer/:model_id[​/versions/:v]` | API key | predict |
-| POST | `/api/v1/infer/batch/:model_id[​/versions/:v]` | API key | batch predict |
-| * | `/api/v1/mgmt/…` | JWT | remote registry, cache, reload, config |
-| gRPC | `GoEdgeInferService.Infer`, `StreamInfer` | API key | unary + streaming |
+| POST | `/api/v1/infer/:model_id[/versions/:v]` | API key | predict |
+| POST | `/api/v1/infer/batch/:model_id[/versions/:v]` | API key | sequential batch predict |
+| * | `/api/v1/mgmt/…` | API key + JWT when enabled | remote registry, cache, reload, config |
+| gRPC `:50051` | `GoEdgeInferService.Infer`, `StreamInfer` | none currently | unary + streaming |
 
 Planned (Phase B): `POST /v1/chat/completions` (SSE + non-stream),
 `POST /v1/embeddings`, `GET /v1/models` — OpenAI-compatible.
 
 ## Configuration
 
-`configs/config.yaml` (or env vars — see `internal/config`). Key settings:
+`configs/config.yaml` (read from `./configs`; selected env vars supported —
+see `internal/config`). Key settings:
 
-- `server.port`, `server.api_key`
-- `onnxruntime.lib_path` (or `ORT_LIB_PATH`) — **required**, no hardcoded default
-- `execution_provider.type` — `cpu` (default) or `cuda`
-- `queue.mode` — `realtime` (default) or `durable`
+- `server_port`, `worker_pool_size`, `api_key`
+- `onnxruntime.lib_path` (or `ORT_LIB_PATH`) — no hardcoded working default;
+  falls back to well-known paths and a clear error
+- `onnxruntime.session_pool_size` — per-model session pool (0 = worker pool size)
+- `execution_provider.type` — `cpu` in loader default, but the tracked dev
+  `configs/config.yaml` sets `cuda` (CUDA/Pascal Docker image)
 - `signature_verification.enabled`, `signature_verification.public_key_pem`
-- `s3.*` — remote model registry
+  — not wired into production load path yet (A5.2)
+- `jwt.*`, `tls.*`, `s3.*`, `pipeline`
+- Queue path: `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`); `queue.mode`
+  is not implemented yet (B5)
 
 ## Repository layout
 
@@ -79,17 +100,17 @@ internal/
   api/                HTTP handlers + router (gin)
   grpcapi/            gRPC server
   inference/          Engine interface; onnxruntime, tflite, mock engines
-  model/              ModelManager: versioning, SHA256/ECDSA, S3 download
+  model/              ModelManager: versioning, SHA256, S3 download
   worker/             goroutine pool
-  persistence/        BadgerDB durable queue (opt-in)
+  persistence/        BadgerDB queue (currently always-on)
   processing/         pre/post-processing pipeline
-  middleware/         api key, JWT, RBAC, rate limit, request id
-  security/          model signature verification
+  middleware/         api key, JWT, rate limit, request id
+  security/           RSA-PSS model verifier (not wired yet)
   config/             viper config
   app/                server wiring/lifecycle
 pkg/logging pkg/metrics
-proto/infer.proto
-configs/              config.yaml (NO secrets — see SECURITY.md)
+proto/infer.proto     generated pb.go files are built in CI, not committed
+configs/              config.yaml (placeholders only — see SECURITY.md)
 docs/                 specs (see docs/roadmap.md for what's current)
 scripts/              test helpers
 test_models/          fixture models
@@ -103,18 +124,24 @@ go test -race ./...        # -race is mandatory; see plan.md A1
 gofmt -l .
 ```
 
-CI blocks merges on `go vet`, `-race` tests, and a no-private-keys check.
+CI runs protobuf generation, ONNX test-model creation, `gofmt`, `go vet`,
+`go test -race`, golangci-lint, and a no-private-keys check. A separate
+Security workflow runs gitleaks over the working tree and git history. Branch
+protection on `master` requires the `checks` and `secret-scan` status checks.
+Local ops and internal planning notes live in the gitignored `internal-docs/`
+directory (never committed).
 
 ## Docs
 
-- `plan.md` — phased build plan with kill gates (start here)
-- `GoEdgeInfer.md` — architecture blueprint (revised 2026-10)
-- `docs/roadmap.md` — done / now / next
-- `docs/API.md` — full route reference
+- `plan.md` — phased build plan with kill gates and A.5 status (start here)
+- `GoEdgeInfer.md` — architecture blueprint (revised 2026-10; review 2026-12)
+- `docs/roadmap.md` — done / now / next (verified 2026-12-30)
+- `docs/API.md` — full route reference + known gaps
 - `docs/architecture.md` — components, concurrency model, backends
-- `docs/billing.md` — metering + Stripe/BTCPay design (planned)
-- `SECURITY.md` — secret handling, auth model
+- `docs/billing.md` — metering + signed receipts + Stripe/BTCPay design (planned)
+- `docs/security_and_rbac.md` — auth, RBAC, audit behavior
+- `SECURITY.md` — vulnerability reporting, secret policy, current security model
 
 ## License
 
-MIT. See LICENSE.
+MIT. See `LICENSE`.

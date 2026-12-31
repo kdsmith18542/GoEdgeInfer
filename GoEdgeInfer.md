@@ -1,4 +1,4 @@
-# GoEdgeInfer: Architecture Blueprint (revised 2026-10)
+# GoEdgeInfer: Architecture Blueprint (revised 2026-10; reviewed 2026-12-30)
 
 NO STUBB!! PRODUCTION GRADE CODE ONLY!! SPECS ARE IN THE DOCS FOLDER!!
 
@@ -6,6 +6,8 @@ NO STUBB!! PRODUCTION GRADE CODE ONLY!! SPECS ARE IN THE DOCS FOLDER!!
 > "edge AI agent" in future tense; most of it is now built, and the product
 > direction has pivoted (see §1). Sections marked **[PIVOT]** changed with the
 > pivot; **[DONE]** already exists in code; **[NEXT]** is plan.md Phase B/C.
+> 2026-12-30 review corrected stale signature-verification, queue-mode, and
+> secret-history claims; remaining gaps are in plan.md Phase A.5.
 
 ## 1. Product thesis [PIVOT]
 
@@ -30,8 +32,8 @@ explainable-AI/RL-agents/digital-twins/federated-learning (cut from the old
   Phase-4 consideration. float32-only was a gap (plan.md A4).
 - **Ecosystem-compatible.** OpenAI-compatible endpoints alongside the native
   API, so existing clients work unmodified (plan.md B2).
-- **Single binary, no required services.** SQLite default metering, BadgerDB
-  queue opt-in. Self-hosting must stay one binary + one config file.
+- **Single binary, no required services.** SQLite default metering, queue mode
+  opt-in planned (B5). Self-hosting must stay one binary + one config file.
 - **No silent failures.** No mocks in the serving path; batching that doesn't
   batch gets renamed, not shipped (plan.md A5).
 - **Docs in the same PR as code.** Doc drift is how the old README lied about
@@ -50,7 +52,7 @@ Single agent process. Actual component map (the old blueprint's
                     │      │                               │
                     │      ▼                               │
                     │  processing pipeline                 │
-                    │  (pre/post steps, config-defined)    │
+                    │  (pre/post steps, worker path)       │
                     │      │                               │
                     │      ▼                               │
                     │  inference engines (Engine iface)    │
@@ -61,15 +63,15 @@ Single agent process. Actual component map (the old blueprint's
                     │      │                               │
                     │      ▼                               │
                     │  model manager                       │
-                    │  (versioning, SHA256, ECDSA sig,     │
-                    │   S3/MinIO + HF download)           │
+                    │  (versioning, SHA256, S3/HF;         │
+                    │   signature verification pending A5.2)│
                     │                                      │
                     │  persistence: BadgerDB queue         │
-                    │   mode=realtime (default) | durable  │
-                    │   [PIVOT — was always-on]           │
+                    │   currently always-on; opt-in       │
+                    │   realtime/durable mode [NEXT, B5]  │
                     │                                      │
-                    │  middleware: api-key → JWT → RBAC → │
-                    │   per-key rate limit → request id   │
+                    │  middleware: api-key → (mgmt) JWT →  │
+                    │   process-wide rate limit → request id│
                     │                                      │
                     │  observability: Prometheus, OTel     │
                     │  mgmt: /api/v1/mgmt/* (JWT, RBAC)   │
@@ -91,17 +93,22 @@ ever. Concurrency tests are mandatory per engine.
 
 | Backend | Status | Notes |
 |---|---|---|
-| ONNX Runtime (`onnxruntime_go`) | DONE | CPU + CUDA provider; lib path from config/env (`ORT_LIB_PATH`), never hardcoded (was a bug: A2) |
-| TFLite cgo | DONE | needs TF Lite C library at build |
+| ONNX Runtime (`onnxruntime_go`) | DONE | CPU + CUDA provider; lib path from config/env (`ORT_LIB_PATH`), never hardcoded (was a bug: A2); pinned ORT 1.22.0 is below A5.6 floor ≥1.27.0 |
+| TFLite cgo | DONE | build tag `tflite`; needs TF Lite C library at build |
 | TFLite mock | tests only | must never serve production traffic |
-| GGUF / llama.cpp | NEXT (B1) | the LLM-at-edge path; pick bindings with prebuilt binaries |
+| GGUF / llama.cpp | NEXT (B1) | the LLM-at-edge path; 3-day binding spike first, sidecar fallback |
 
-### Queue modes [PIVOT]
+### Queue modes [PIVOT — documented, not yet implemented]
 
-- `realtime` (default): in-memory channel dispatch, client-visible errors,
-  no disk writes on the hot path.
-- `durable`: BadgerDB store-and-forward for offline/batch workloads;
-  recovery on startup. Opt-in via `queue.mode`.
+**Current code (verified 2026-12-30):** the app always opens BadgerDB and
+enqueues every task; there is no `queue.mode` config field yet.
+
+Planned design (plan.md B5):
+
+- `realtime` (planned default): in-memory channel dispatch, client-visible
+  errors, no disk writes on the hot path.
+- `durable` (planned opt-in): BadgerDB store-and-forward for offline/batch
+  workloads; recovery on startup.
 
 The old spec made durability the default for all inference traffic — wrong
 for real-time edge; disk on the hot path is a latency tax most requests
@@ -109,34 +116,45 @@ shouldn't pay.
 
 ## 4. APIs
 
-Native (DONE, see `docs/API.md` for the full table):
-`GET/POST /api/v1/models…`, `POST /api/v1/infer/:model_id[/versions/:v]`,
-`POST /api/v1/infer/batch/…`, `/api/v1/mgmt/*` (JWT), gRPC
-`GoEdgeInferService.{Infer,StreamInfer}`.
+Native (DONE, see `docs/API.md` for the full verified table and known gaps):
+`/api/v1/models…`, `/api/v1/infer/:model_id[/versions/:v]`,
+`/api/v1/infer/batch/…`, `/api/v1/mgmt/*` (API key + JWT when enabled), gRPC
+`GoEdgeInferService.{Infer,StreamInfer}` (no auth yet).
 
 OpenAI-compatible [NEXT] (B2): `POST /v1/chat/completions` (SSE + non-stream),
 `POST /v1/embeddings`, `GET /v1/models`. Acceptance: OpenAI Python SDK works
 with only `base_url` changed.
 
-## 5. Model management [DONE]
+## 5. Model management [DONE, with A5.2 caveat]
 
 Versioned load/unload/hot-reload via API, CLI, or config; S3/MinIO + (planned)
-Hugging Face pulls with SHA256 verification; ECDSA signature verification
-optional at load; model IDs/versions must not contain `:` (key separator).
+Hugging Face pulls with SHA256 verification; model IDs/versions must not
+contain `:` (enforced by ONNX `modelKey`). Signature verification: code exists
+in two contradictory places, is not wired into production loading, and
+`LoadModel` currently registers before verification — plan.md A5.2 fixes this.
+Until then docs must not claim enforced signatures.
 
 ## 6. Billing [NEXT] (plan.md C1–C2, see `docs/billing.md`)
 
 Per-API-key metering (tokens in/out, requests, compute-ms; SQLite default) →
 plan quotas → Stripe metered subscriptions + self-hosted BTCPay Server
 (Bitcoin/Lightning, 0% fees, priced in USD). Crypto is a checkout option,
-not the only rail.
+not the only rail. Design pivot (2026-12-07): usage emits signed,
+hash-chained receipts verifiable by a gateway/auditor; control plane bills
+from verified receipts for customer-run nodes.
 
-## 7. Security
+## 7. Security [reviewed 2026-12-30]
 
-API keys on inference paths; JWT + RBAC on `/api/v1/mgmt/*`; per-key rate
-limits; model signature verification; **no secrets in the repo**
-(`configs/*.key` committed in 2026-05 — removed, rotated, CI-grepped; see
-`SECURITY.md`, plan.md A3).
+API keys on all `/api/v1/*` HTTP paths (including public health); JWT +
+role/scope checks on `/api/v1/mgmt/*` when enabled; process-wide rate limiting
+(per-key planned C3); model signature verification not yet enforced (A5.2);
+no secrets in repo. Historical `configs/server.key` etc. were synthetic
+placeholder fixtures added in the 2025-07 initial directory work, removed in
+2026-10, and never usable credentials — no rotation was needed (the old
+"committed in 2026-05 — removed, rotated" wording was wrong; see SECURITY.md
+and plan.md A5.4). Plan.md A5.6 adds vulnerability-research guardrails
+(ORT ≥1.27, model worker isolation, content-addressed signed manifests,
+gRPC reflection/auth, Go rebuild cadence + govulncheck, tenant isolation).
 
 ## 8. Roadmap
 
@@ -158,4 +176,4 @@ kill gates). The old Phase 1–4 text below is kept for history and marked.
 
 `docs/benchmarks.md` (new, B6): tokens/sec, TTFT, peak RSS for reference
 models on reference hardware, re-run per release. This file is marketing —
-treat it accordingly.
+treat it accordingly. Not created yet.

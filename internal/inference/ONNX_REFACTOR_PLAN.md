@@ -1,33 +1,33 @@
-# GoEdgeInfer ONNX Runtime Refactor Plan
+# GoEdgeInfer ONNX Runtime Refactor Plan (historical)
 
-This file tracks the required changes to align the ONNX inference engine with the latest github.com/yalue/onnxruntime_go API.
+> Status review 2026-12-30: this note predates the shipped ONNX engine
+> changes (A1/A4/A6). The current implementation in `onnx_runtime.go` uses
+> `ort.NewAdvancedSession` with a per-model `sessionSlot` pool, explicit
+> dtype-aware tensor creation, and multi-input support, and is pinned to
+> `github.com/yalue/onnxruntime_go v1.21.0`. The "latest API" TODOs below
+> are not a current work item; re-verify against the pinned module version
+> (and plan.md A5.6's ORT ≥1.27 floor) before considering any refactor.
 
-## Key Refactor Steps
+## Original notes (kept for history)
 
-1. **Session Creation**
-   - Use `ort.NewSessionBuilder()` and its methods to configure and create a session.
-   - Replace direct `ort.NewSession[float32](...)` calls.
+This file tracked proposed changes to align the ONNX inference engine with a
+newer `github.com/yalue/onnxruntime_go` API.
 
-2. **Tensor Creation**
-   - Use `ort.NewTensor` with explicit type and shape.
-   - Ensure correct flattening and shape handling for input data.
+### Proposed refactor steps (superseded)
 
-3. **Inference Run**
-   - Use the session's `Run` method with named input/output maps.
-   - Map input/output names to tensors explicitly.
+1. **Session creation** — evaluate `ort.NewSessionBuilder()` vs the current
+   `ort.NewAdvancedSession` usage; replace direct calls only if the pinned
+   module version requires it.
+2. **Tensor creation** — current code already creates tensors per declared
+   dtype via `newInputTensor`/`newOutputTensor` and fills them per request.
+3. **Inference run** — current pool checks out an exclusive session+tensor
+   set and calls `session.Run()`.
+4. **Input/output names and shapes** — read via `ort.GetInputOutputInfo`.
+5. **Error handling and cleanup** — slots destroy sessions/tensors on unload
+   and close.
 
-4. **Input/Output Names and Shapes**
-   - Use new API methods to retrieve input/output names and shapes.
+### References
 
-5. **Error Handling and Cleanup**
-   - Ensure all resources (sessions, tensors) are properly closed/destroyed.
-
-## References
 - [onnxruntime_go README](https://github.com/yalue/onnxruntime)
-- [test_onnx_integration.go](../scripts/test_onnx_integration.go)
-- [GoEdgeInfer.md](../GoEdgeInfer.md)
-
-## TODO
-- [ ] Refactor /internal/inference/onnx_runtime.go to use the new API patterns
-- [ ] Test and verify ONNX inference end-to-end
-- [ ] Update documentation if needed
+- [test_onnx_integration.go](../../scripts/test_onnx_integration.go)
+- [GoEdgeInfer.md](../../GoEdgeInfer.md)

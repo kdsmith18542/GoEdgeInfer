@@ -1,88 +1,117 @@
 # Architecture
 
+> Status review 2026-12-30: this file reflects the code at HEAD, including
+> known gaps that are tracked in `plan.md` Phase A.5.
+
 ## Component map (as built)
 
 ```
 cmd/                        server entrypoint; goedgeinferctl CLI
 internal/
-  app/          server wiring + lifecycle (builds router, pool, engines)
+  app/          server wiring + lifecycle (builds router, pool, engines, queue)
   api/          gin handlers + router — the HTTP contract (source of truth)
-  grpcapi/      GoEdgeInferService server
+  grpcapi/      GoEdgeInferService server (no auth middleware currently)
   inference/    Engine interface; onnxruntime, tflite cgo/mock engines
-  model/        ModelManager: registry, versioning, SHA256/ECDSA, S3 download
-  worker/       goroutine pool, dispatch
-  persistence/  BadgerDB durable queue (opt-in, see below)
+  model/        ModelManager: registry, versioning, SHA256, S3 download
+  worker/       goroutine pool, dispatch, pipeline execution
+  persistence/  BadgerDB persistent queue (currently always wired in app)
   processing/   config-defined pre/post pipeline steps
-  middleware/   X-API-Key → JWT → RBAC → per-key rate limit → request id
-  security/     model signature verification
-  config/       viper: config.yaml + env overrides
-pkg/logging     zap-based structured logging
+  middleware/   X-API-Key → (mgmt) JWT/RBAC → rate limit → request id
+  security/     RSA-PSS model verifier (currently not wired into ModelManager)
+  config/       viper: config.yaml + limited env overrides
+pkg/logging     zap/logrus structured logging
 pkg/metrics     Prometheus collectors
-proto/          infer.proto
+proto/          infer.proto (pb.go files are generated in CI, not committed)
 ```
 
-## Request path (realtime mode)
+## Request path
 
 ```
-HTTP/gRPC → middleware chain → validation → worker pool ─┐
-                                                        ├─▶ engine session pool
-                                                        │   (one session+tensor
-                                                        │    set checked out
-                                                        │    per request)
-processing pipeline (pre) ──────────────────────────────┘
-        │ inference
-processing pipeline (post)
-        │ → response (+ Prometheus/OTel recording)
+HTTP/gRPC → middleware → validation/conversion → worker pool
+                                                   │
+                                                   ├─▶ (always) enqueue to BadgerDB
+                                                   ├─▶ pipeline pre-processing
+                                                   ├─▶ engine session pool
+                                                   │   (one session+tensor set
+                                                   │    checked out per request)
+                                                   └─▶ pipeline post-processing
+                                                        │ → response
+                                                        │ → Prometheus/OTel recording
 ```
+
+Notes:
+
+- `SetupRoutes` applies the API-key middleware globally except `/health` and
+  `/metrics`; `/api/v1/public/health` therefore requires an API key too.
+- Rate limiting is a process-wide token bucket (10 rps / burst 20), not
+  per-key. Per-key limits/quotas are Phase C3.
+- The app currently wires `persistence.NewPersistentQueue` and passes it to
+  the worker pool unconditionally on every request. The `queue.mode`
+  realtime/durable pivot is documented and planned (plan.md B5) but **not
+  implemented yet**.
+- The worker pool runs the configured processing pipeline before and after
+  inference. The API handler also converts flat inputs to `[]float32`.
 
 ## Concurrency rule
 
 Engines own a **pool of session+tensor sets per loaded model** (size =
-`onnxruntime.session_pool_size`, default = worker pool size). `Predict` checks one out exclusively and
-returns it. No tensor is ever written by two goroutines. Rationale: the
-2026-05 code shared one tensor set per model and released the lock before
-inference — a data race that silently corrupted concurrent results
-(plan.md A1). Regression test: 32 goroutines × 200 requests, `-race`,
-output correctness asserted.
+`onnxruntime.session_pool_size`, default = `worker_pool_size`, fallback 4).
+`Predict` checks one out exclusively and returns it. No tensor is ever written
+by two goroutines. Rationale: the 2026-05 code shared one tensor set per model
+and released the lock before inference — a data race that silently corrupted
+concurrent results (plan.md A1). Regression test: 32 goroutines × 200
+requests, `-race`, output correctness asserted.
 
 ## Engines
 
 `internal/inference.Engine` — LoadModel / GetModel / UnloadModel / Predict /
 BatchPredict / GetModelInfo / ListModels, all version-aware. `BaseEngine`
-provides registry bookkeeping; concrete engines implement execution.
+provides registry/bookkeeping and a `ModelManager`; concrete engines implement
+execution.
 
 | Engine | File | Status |
 |---|---|---|
-| `ONNXRuntimeEngine` | `onnx_runtime.go` | production; CPU + CUDA EP; lib path via `ORT_LIB_PATH`/config |
-| `TFLiteEngine` (cgo) | `tflite_engine_cgo.go` | production; needs TF Lite C lib at build |
+| `ONNXRuntimeEngine` | `onnx_runtime.go` | production; CPU + optional CUDA EP; lib path via `ORT_LIB_PATH`/config; uses `ort.NewAdvancedSession` and per-model session pool |
+| `TFLiteEngine` (cgo) | `tflite_engine_cgo.go` | build tag `tflite`; needs TF Lite C lib at build |
 | `TFLiteMockEngine` | `tflite_engine_mock.go` | tests only — never in serving path |
 | `GGUFEngine` (llama.cpp) | — | planned (plan.md B1); the LLM-at-edge path |
 
 Dtypes: float32/float64, int8–int64, uint8–uint64, bool (plan.md A4).
 Inputs: bare slice for single-input models, or a map keyed by input name
-for multi-input models (plan.md A6).
+for multi-input models (plan.md A6). BatchPredict/PredictSequential execute
+sequentially on the ONNX path (plan.md A5); real dynamic batching is B3.
 
-## Queue modes
+## Queue modes (intended vs current)
 
-- **realtime** (default): requests dispatch through the in-memory worker
-  pool; failures surface to the caller immediately.
-- **durable**: requests are written to the BadgerDB queue before dispatch
-  and recovered on startup. For offline/batch workloads and flaky networks —
-  not the hot path. (`queue.mode` in config.)
+- **Current code:** `internal/app.NewServerWithConfig` always opens BadgerDB
+  at `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`) and passes it to the
+  worker pool; `Submit` enqueues every task. Startup runs
+  `RecoverFromPersistentQueue`.
+- **Documented/planned pivot:** `realtime` default (in-memory dispatch) vs
+  opt-in `durable` BadgerDB mode (`queue.mode`). Planned as plan.md B5; no
+  `queue.mode` config field exists today.
 
-The old design persisted every inference request to disk unconditionally;
-that was a latency tax on traffic that didn't need it.
-
-## Model registry
+## Model registry and verification
 
 `ModelManager` (`internal/model`): `id:version` keys, local path or
-`s3://bucket/key` download, SHA256 recorded at load, optional ECDSA
-signature verification (`<path>.sig` + PEM public key). Hugging Face pulls
-planned (B4).
+`s3://bucket/key` download, SHA256 recorded at load. Signature verification
+is **not enforced in production**: the ECDSA helper in `model.go` only runs
+when `metadata["config"]` is set (tests only) and runs after registration; the
+RSA-PSS verifier in `internal/security` is standalone/untested by the load
+path. Plan.md A5.2 consolidates this and adds verify-before-register.
+Hugging Face pulls planned (B4).
+
+The default server wiring's `api.ModelManager` (`internal/app`) is currently
+a placeholder for list/info methods (see `docs/API.md` known gaps).
 
 ## Auth model
 
-- Inference + model endpoints: `X-API-Key`.
-- `/api/v1/mgmt/*`: JWT (when enabled) with `role`/`scope` claims → RBAC
-  (`admin`, `ops`); per-key rate limits and quotas (quotas planned, C3).
+- `/health`, `/metrics`: unauthenticated.
+- Everything else HTTP: `X-API-Key` (header or query).
+- `/api/v1/mgmt/*`: above plus JWT when `jwt.enabled` (HS256 wired from
+  config; role/scope claims enforced by middleware); `/mgmt/system/config`
+  additionally admin-only and `/mgmt/remote/models` checks role admin/ops.
+- gRPC: no auth middleware currently.
 - Secrets come from env/vault. Never the repo (see `SECURITY.md`).
+- Audit logging is structured application logging (zap), not a durable audit
+  store; coverage is partial (inference events, model info, remote list).

@@ -1,0 +1,11 @@
+title = "GoEdgeInfer gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic placeholder TLS fixtures removed from configs/ in 2026-10; never usable (see SECURITY.md and plan.md A5.4)."
+regexes = [
+  '''blueprinttestkeyforserver''',
+  '''randomtestservercertforblueprintdocsonly''',
+]

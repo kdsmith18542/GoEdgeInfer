@@ -7,9 +7,12 @@ export GOEDGEINFER_SERVER=http://localhost:8080
 export GOEDGEINFER_APIKEY=yourkey
 ```
 
-> Routes and `--server`/`--apikey` flags are verified against a live server
-> by `cmd/goedgeinferctl/contract_test.go` (plan.md A9). The server
-> (`internal/api/router.go`) is the source of truth.
+> Corrected 2026-12-30: the previous claim that
+> `cmd/goedgeinferctl/contract_test.go` boots a live server and runs every
+> command was false — no such file exists. Actual unit tests are in
+> `cmd/goedgeinferctl/main_test.go` (request helper error handling, JWT
+> generation/validation, batch runner, CLI usage/error paths). A full
+> live-server contract test is still an open item from plan.md A9.
 
 | Command | Maps to |
 |---|---|
@@ -20,13 +23,28 @@ export GOEDGEINFER_APIKEY=yourkey
 | `list-remote` | `GET /api/v1/mgmt/remote/models` |
 | `upload-remote <local> <key>` | `POST /api/v1/mgmt/remote/upload` |
 | `delete-remote <key>` | `POST /api/v1/mgmt/remote/delete` |
-| `cleanup-cache <dir> <keep…>` | `POST /api/v1/mgmt/remote/cleanup` |
+| `cleanup-cache <dir> <keep...>` | `POST /api/v1/mgmt/remote/cleanup` |
 | `batch-infer <jsonl> <model> [version] [json\|table\|quiet]` | `POST /api/v1/infer/:model` per line |
-| `jwt generate <secret> <alg> <iss> <aud> <role> <scope> [expire_min]` | local JWT mint (HS256) |
-| `jwt validate <token> <secret> <alg>` | local JWT check |
+| `jwt generate <secret> <alg> <iss> <aud> <role> <scope> [expire_min]` | local JWT mint (HS256 only) |
+| `jwt validate <token> <secret> <alg>` | local JWT check (HS256 only) |
 
-## Contract test (A9)
+Notes (verified at HEAD):
 
-`go test ./cmd/goedgeinferctl/ -run TestCLI_` boots the real router and runs
-every command against it, asserting success. This test is why the old
-CLI/server route drift cannot come back.
+- The CLI sends only `X-API-Key`; it has no Bearer JWT flag/header. Management
+  commands above therefore require a server with `jwt.enabled: false`, or an
+  authenticating proxy.
+- `reload` maps to the current `/api/v1/mgmt/system/reload` handler, which
+  returns an acknowledgment without actually reloading; the wired reload
+  signal is the server's legacy `POST /reload` route.
+- `batch-infer` sends inputs sequentially and emits one result per line/entry.
+- Both the flag parser and the package-level `--server`/`--apikey` variables
+  are synchronized in `runCLI`, so flags are no longer silently ignored.
+
+## Tests
+
+```bash
+go test ./cmd/goedgeinferctl/
+```
+
+Existing tests cover helper behavior, JWT functions, batch runner, and usage
+errors; a router-backed contract test remains a TODO (plan.md A9).

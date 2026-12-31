@@ -1,11 +1,27 @@
 # GoEdgeInfer — Build Plan
 
 Date: 2026-10-13. Author: Keith, with review by Muse.
-Status: Phase A shipped (2026-10-14). Phase B not started.
+Status: Phase A shipped (2026-10-14). Phase A.5 in progress (verified
+2026-12-30); Phase B not started.
 Revised 2026-12-07: December verification at HEAD found three Phase A claims
 that do not hold (see Phase A.5); a hardening phase is inserted before B, and
 the platform position is made explicit. Original text preserved; corrections
 are dated.
+
+**Status review 2026-12-30 (docs + repo hardening pass):** A5.1 is partial
+(CI fixed and green; Dockerfile still lacks proto codegen and pins Go 1.23 /
+ORT 1.22); A5.2 not started (dead ECDSA + unwired RSA-PSS + register-before-
+verify remain; docs now state this honestly); A5.3 not started (go.mod still
+1.23); A5.4 corrected in SECURITY.md 2026-12-30; A5.5 decided below; A5.6 not
+started (ORT 1.22.0 below 1.27 floor). Also verified: the `queue.mode`
+realtime/durable pivot is documented in docs but not implemented (app always
+wires BadgerDB; tracked in B5), per-key rate limiting is still global/process
+(C3), API `defaultModelManager` list/info is a placeholder, versioned
+DELETE ignores `:version`, `/api/v1/mgmt/system/reload` is a stub while legacy
+POST /reload is wired, gRPC has no auth, and the A9 live CLI contract test
+does not exist (unit tests only). Docs were rewritten to match HEAD where
+possible; see gitignored `internal-docs/planning/doc-review-2026-12-30.md`
+for the full list.
 
 ## North star
 
@@ -177,7 +193,7 @@ list-models` (and every other command) succeeds against a live server.
 Phase A shipped, but verification at HEAD (2026-12-04/05) found that three of
 its acceptance claims do not hold. Do not start Phase B on a red base.
 
-### A5.1 CI repair (P0)
+### A5.1 CI repair (P0) — PARTIAL (2026-12-30: CI green; Dockerfile still broken)
 
 `.gitignore` ignores `*.pb.go`; `proto/` ships only `infer.proto`; `ci.yml`
 has no protoc step. A clean checkout cannot typecheck, so CI (and both
@@ -192,7 +208,13 @@ fine; pick one and make local, CI, and Docker agree.
 Acceptance: fresh clone → CI green (vet, lint, `go test -race ./...`) →
 `docker build` serves the test model. No local codegen step required.
 
-### A5.2 Security consolidation (P0)
+**2026-12-30 status:** CI is green after commits 0f161a5/60704a5/20cacd7
+(generate proto + create ONNX test model in CI). Dockerfile still installs
+protoc but never installs the Go plugins or runs `go generate`, so a fresh
+clone Docker build still fails; it also pins Go 1.23.11 and ORT 1.22.0.
+Remaining work: fix Dockerfile codegen, bump Go/ORT per A5.3/A5.6.
+
+### A5.2 Security consolidation (P0) — NOT STARTED (verified 2026-12-30)
 
 One verifier, wired, verify-before-register:
 
@@ -209,7 +231,13 @@ Acceptance: a model with a bad signature fails to load *and* is absent from
 the registry afterward, proven by test; exactly one verifier exists in the
 tree; docs match code.
 
-### A5.3 Post-quantum TLS readiness (P1)
+**2026-12-30 status:** not started. `internal/model/model.go` still has the
+dead ECDSA helper (runs only if `metadata["config"]` is supplied by tests,
+after registration); `internal/security/verifier.go` RSA-PSS verifier is
+still only called by its own test; no key-size floor enforced. Docs updated to
+stop claiming production signature enforcement.
+
+### A5.3 Post-quantum TLS readiness (P1) — NOT STARTED (verified 2026-12-30)
 
 `go.mod` pins the 1.23 line, which keeps Go's post-quantum TLS defaults off:
 the server does not negotiate `X25519MLKEM768`. Bump the go line to current
@@ -221,7 +249,11 @@ inference" is a differentiator no GPU-cloud reseller leads with.
 Acceptance: a TLS handshake test against the built server negotiates
 `X25519MLKEM768` (curveID 4588); `go test -race ./...` green on the new line.
 
-### A5.4 SECURITY.md correction (P1)
+**2026-12-30 status:** not started. `go.mod` still `go 1.23.0` /
+`toolchain go1.23.11`; TLS config only sets MinVersion TLS1.2 with nil curve
+preferences. No handshake test exists.
+
+### A5.4 SECURITY.md correction (P1) — DONE 2026-12-30
 
 The TLS files deleted in A3 were placeholders (139-byte cert containing
 `randomtestservercertforblueprintdocsonly`), never usable keys. SECURITY.md's
@@ -230,13 +262,24 @@ the 2025-07 initial commit, and nothing needed rotating. Correct the record
 once the owner confirms no real key was ever deployed from those paths
 outside the repo. History rewrite is cosmetic; skip it.
 
-### A5.5 Lint gating decision (P2)
+**2026-12-30 status:** corrected in `SECURITY.md` with the exact synthetic
+markers, commit timeframe (2025-07 initial work), and no-rotation conclusion.
+A `.gitleaks.toml` allowlist records the marker for the security workflow.
+Owner still owns confirming no real key was ever deployed from those paths
+outside the repo; history rewrite skipped as cosmetic.
+
+### A5.5 Lint gating decision (P2) — DECIDED 2026-12-30
 
 Decide whether push-to-master lint gates merges (with `--new-from-rev` so
 pre-existing findings don't block). Record the decision here either way;
 an undecided gate is how A5.1 happened.
 
-### A5.6 Vulnerability-research guardrails (added 2026-12-07)
+**Decision:** keep golangci-lint v1.61.0 blocking on the full repo. The
+pre-existing findings were cleared in Dec 2026 commits (a15eccc, 260a4e7,
+70b8a5e) and CI is green; `--new-from-rev` is unnecessary unless a legacy
+baseline returns. New findings must be fixed in the PR.
+
+### A5.6 Vulnerability-research guardrails (added 2026-12-07) — NOT STARTED (verified 2026-12-30)
 
 A review of 2025–26 inference-runtime and Go-crypto vulnerabilities
 (ONNX Runtime parser CVEs, llama.cpp/GGUF flaws, Go TLS/x509 advisories,
@@ -288,6 +331,13 @@ the registry and tenant boundaries must hold even when a model is hostile.
   model-extraction surface (OWASP LLM10:2025); per-tenant quotas bound
   extraction attempts, and the signed usage receipts double as extraction
   telemetry.
+
+**2026-12-30 status:** none of A5.6 is implemented: ORT is pinned 1.22.0 in
+CI (`ci.yml`), `scripts/ort-version.txt`, and Dockerfile (floor ≥1.27.0);
+model loading still runs in-process; registry is path/S3 objects without
+signed directory manifests or re-hash-at-load; gRPC reflection is not enabled
+and auth is absent (add auth + parsed-method authorization before enabling);
+no `govulncheck` job; no tenant state/cache layer yet.
 
 ---
 

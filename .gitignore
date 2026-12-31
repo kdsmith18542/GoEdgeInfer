@@ -193,6 +193,8 @@ public
 .pnp.*
 
 # --- GoEdgeInfer custom additions ---
+# Local-only ops and internal planning notes (never commit)
+internal-docs/
 # Go build artifacts
 *.a
 *.o
