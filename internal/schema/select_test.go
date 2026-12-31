@@ -62,3 +62,67 @@ func TestSelectToolsBounds(t *testing.T) {
 		t.Fatalf("empty-token query should return first max, got %d", len(got))
 	}
 }
+
+func TestSelectToolsShortNameWordBoundary(t *testing.T) {
+	tools := []Tool{
+		{
+			Name:        "ls",
+			Description: "List files",
+			Parameters:  Schema{"type": "object", "properties": map[string]any{}},
+		},
+		{
+			Name:        "get_weather",
+			Description: "Get weather for a city.",
+			Parameters: Schema{
+				"type": "object",
+				"properties": map[string]any{
+					"city": map[string]any{"type": "string"},
+				},
+			},
+		},
+	}
+	selected := SelectTools(tools, "What tools are available for weather?", 1)
+	if len(selected) != 1 || selected[0].Name != "get_weather" {
+		t.Fatalf("expected get_weather (not substring-matched ls), got %+v", selected)
+	}
+	// An exact standalone mention still gets the full-name boost.
+	if got := SelectTools(tools, "Use ls to inspect the directory", 1); len(got) != 1 || got[0].Name != "ls" {
+		t.Fatalf("expected exact ls mention to select ls, got %+v", got)
+	}
+}
+
+func TestSelectToolsCamelCaseTokens(t *testing.T) {
+	tools := make([]Tool, 0, 60)
+	for i := 0; i < 59; i++ {
+		tools = append(tools, Tool{
+			Name:        fmt.Sprintf("catalog_helper_%03d", i),
+			Description: "General miscellaneous helper operation for unrelated everyday tasks.",
+			Parameters: Schema{
+				"type": "object",
+				"properties": map[string]any{
+					"value": map[string]any{"type": "string"},
+				},
+			},
+		})
+	}
+	tools = append(tools, Tool{
+		Name:        "fetchInvoiceDetails",
+		Description: "Retrieve a stored billing record.",
+		Parameters: Schema{
+			"type": "object",
+			"properties": map[string]any{
+				"documentId": map[string]any{"type": "string"},
+			},
+		},
+	})
+	selected := SelectTools(tools, "Show invoice details for document 42", 2)
+	found := false
+	for _, tool := range selected {
+		if tool.Name == "fetchInvoiceDetails" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("camelCase tool name not matched: %+v", selected)
+	}
+}

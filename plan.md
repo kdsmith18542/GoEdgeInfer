@@ -82,7 +82,11 @@ orchestration, training foundation models.
   fail-closed; unknown function rejected 400; named tool preserved under
   `--max-tools`; cleared after server-side tool execution. Real Qwen smoke:
   previously missed `update_order_items` returned valid `updateOrder` call
-  with `tool_choice:"required"`.
+  with `tool_choice:"required"`. Tool retrieval hardening: camelCase-aware
+  tokenization (plus acronym/snake separation), enum tokenization for
+  `[]string`, and word-boundary full-name matching (prevents short tool names
+  like `ls` matching inside "tools"); adversarial unit tests added; 104-tool
+  catalog gateway smoke re-run 5/5 (p95 2731ms, RSS peak 1124 MiB, 61 °C).
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`

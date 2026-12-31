@@ -37,7 +37,7 @@ func SelectTools(tools []Tool, query string, max int) []Tool {
 	for i, t := range tools {
 		score := 0.0
 		nameLower := strings.ToLower(t.Name)
-		if nameLower != "" && strings.Contains(qLower, nameLower) {
+		if nameLower != "" && containsPhrase(qLower, nameLower) {
 			score += 12
 		}
 		nameTokens := tokenSet(t.Name)
@@ -88,15 +88,51 @@ func tokenSet(s string) map[string]bool {
 			out[w] = true
 		}
 	}
-	for _, r := range strings.ToLower(s) {
+	runes := []rune(s)
+	for i, r := range runes {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
+			if b.Len() > 0 && unicode.IsUpper(r) {
+				prev := runes[i-1]
+				if unicode.IsLower(prev) || unicode.IsDigit(prev) ||
+					(unicode.IsUpper(prev) && i+1 < len(runes) && unicode.IsLower(runes[i+1])) {
+					flush()
+				}
+			}
+			b.WriteRune(unicode.ToLower(r))
 		} else {
 			flush()
 		}
 	}
 	flush()
 	return out
+}
+
+// containsPhrase reports whether phrase occurs in text with word boundaries at
+// both ends, avoiding false full-name boosts for short names inside words.
+func containsPhrase(text, phrase string) bool {
+	if phrase == "" {
+		return false
+	}
+	start := 0
+	for start <= len(text) {
+		idx := strings.Index(text[start:], phrase)
+		if idx < 0 {
+			return false
+		}
+		abs := start + idx
+		beforeOK := abs == 0 || !isPhraseWordByte(text[abs-1])
+		after := abs + len(phrase)
+		afterOK := after >= len(text) || !isPhraseWordByte(text[after])
+		if beforeOK && afterOK {
+			return true
+		}
+		start = abs + 1
+	}
+	return false
+}
+
+func isPhraseWordByte(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
 }
 
 func schemaTokens(params Schema) map[string]bool {
@@ -122,12 +158,19 @@ func walkSchemaTokens(v any, out map[string]bool) {
 				}
 			}
 			if k == "enum" {
-				if arr, ok := val.([]any); ok {
+				switch arr := val.(type) {
+				case []any:
 					for _, e := range arr {
 						if s, ok := e.(string); ok {
 							for tok := range tokenSet(s) {
 								out[tok] = true
 							}
+						}
+					}
+				case []string:
+					for _, s := range arr {
+						for tok := range tokenSet(s) {
+							out[tok] = true
 						}
 					}
 				}
