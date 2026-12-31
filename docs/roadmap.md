@@ -49,6 +49,10 @@
     bounded correction turns, 422 fail-closed, `X-GoEdgeInfer-Grounding`
     header. Unit tests + real Qwen smoke (weather verified; docs fact-drop
     failed closed 422 listing `60, LRU, TTL` after retry, peak 65 °C).
+  - Gateway SSE streaming: no-tools live proxy passthrough; tool-mode validated
+    OpenAI `chat.completion.chunk` SSE ending `[DONE]` (buffered, not
+    token-incremental); tests for live relay, content/tool-call chunks, and
+    JSON errors before streaming.
 
 ## Now — prove the schema/constraint layer
 
@@ -60,7 +64,8 @@
   `--extra-tools` + `--max-tools`; dogfood Qwen native through gateway).
 - Improve repair strategy (constrained retry/stronger feedback); current
   repair loop did not materially help.
-- Optional streaming for final answers.
+- True token-incremental streaming for tool-mode final answers (current
+  tool-mode SSE is buffered after validation for repair/tool-loop integrity).
 - Schema compaction/retrieval only if proven on larger catalogs or non-native
   models; current 25-tool catalog showed no gain.
 - Simplify/retire old metered/SaaS language and verify docs match code.

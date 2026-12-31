@@ -66,7 +66,8 @@ Current code:
   `DirectResponse` verbatim value-copy, `RequireApproval` escalation,
   `MaxTools` lexical tool retrieval for large catalogs, and opt-in
   `VerifyGrounding` fact verification with bounded correction and fail-closed
-  422; see `docs/gateway.md`.
+  422, plus SSE streaming (live no-tools passthrough, buffered validated
+  tool-mode chunks); see `docs/gateway.md`.
 - `cmd/schemaeval` — 22-case + 25-tool catalog eval harness with raw/native-
   adapted/adapted/constrained/repair modes and RSS sampling.
 - `scripts/schema_eval_cases.jsonl`, `scripts/gen_catalog_eval.py`,

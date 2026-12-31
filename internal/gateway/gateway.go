@@ -174,12 +174,8 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON request")
 		return
 	}
-	if req.Stream {
-		writeError(w, http.StatusBadRequest, "streaming is not supported by this gateway")
-		return
-	}
 	if len(bytes.TrimSpace(req.Tools)) == 0 || string(bytes.TrimSpace(req.Tools)) == "null" {
-		g.proxyRaw(w, body)
+		g.proxyRaw(w, r, body)
 		return
 	}
 	tools, err := schema.ParseTools(req.Tools)
@@ -188,7 +184,7 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(tools) == 0 {
-		g.proxyRaw(w, body)
+		g.proxyRaw(w, r, body)
 		return
 	}
 	totalTools := len(tools)
@@ -220,7 +216,9 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
+	if !req.Stream {
+		w.Header().Set("Content-Type", "application/json")
+	}
 	w.Header().Set("X-GoEdgeInfer-Strategy", string(strategy))
 	if callMeta != "" {
 		w.Header().Set("X-GoEdgeInfer-Validation", callMeta)
@@ -236,6 +234,10 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(tools) < totalTools {
 		w.Header().Set("X-GoEdgeInfer-Tools-Selected", fmt.Sprintf("%d/%d", len(tools), totalTools))
+	}
+	if req.Stream {
+		writeChatStream(w, resp)
+		return
 	}
 	_ = json.NewEncoder(w).Encode(resp)
 }
@@ -425,8 +427,8 @@ func (g *Gateway) verifyGrounding(req *ChatRequest, tools []schema.Tool, ad *sch
 	return "", fmt.Errorf("final answer is not grounded in tool results; missing facts: %s", formatMissingFacts(missing))
 }
 
-func (g *Gateway) proxyRaw(w http.ResponseWriter, body []byte) {
-	req, err := http.NewRequest(http.MethodPost, g.Upstream+"/v1/chat/completions", bytes.NewReader(body))
+func (g *Gateway) proxyRaw(w http.ResponseWriter, r *http.Request, body []byte) {
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, g.Upstream+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -438,13 +440,34 @@ func (g *Gateway) proxyRaw(w http.ResponseWriter, body []byte) {
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	if ct := resp.Header.Get("Content-Type"); ct != "" {
-		w.Header().Set("Content-Type", ct)
-	} else {
-		w.Header().Set("Content-Type", "application/json")
+	ct := resp.Header.Get("Content-Type")
+	if ct == "" {
+		ct = "application/json"
+	}
+	w.Header().Set("Content-Type", ct)
+	if cc := resp.Header.Get("Cache-Control"); cc != "" {
+		w.Header().Set("Cache-Control", cc)
 	}
 	w.WriteHeader(resp.StatusCode)
+	if strings.Contains(strings.ToLower(ct), "text/event-stream") {
+		flusher, _ := w.(http.Flusher)
+		buf := make([]byte, 32*1024)
+		for {
+			n, readErr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, writeErr := w.Write(buf[:n]); writeErr != nil {
+					return
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	_, _ = w.Write(raw)
 }
 

@@ -72,7 +72,11 @@ orchestration, training foundation models.
   returns 422 if still ungrounded, and reports
   `X-GoEdgeInfer-Grounding: verified|repaired`. Real Qwen smoke: weather answer
   verified (`18`/`cloudy`); docs fact-drop returned 422 listing `60, LRU, TTL`
-  after one correction pass (peak 65 °C).
+  after one correction pass (peak 65 °C). SSE streaming: no-tools requests are
+  live-proxied when upstream returns `text/event-stream`; tool requests with
+  `stream:true` get validated/buffered OpenAI `chat.completion.chunk` SSE ending
+  in `[DONE]` (not token-incremental); tests cover live passthrough, content and
+  tool-call chunks, and JSON errors before streaming.
 - `scripts/schema_eval_cases.jsonl` (22 cases), `scripts/gen_catalog_eval.py`
   + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases),
   `scripts/schema_eval_cases_followup.jsonl` (5 multi-turn tool-result cases)

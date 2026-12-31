@@ -32,7 +32,8 @@ no metering, no cloud dependency, no telemetry.
    OpenAI-compatible `/v1/chat/completions` in front of llama-server; auto
    selects native tools for Qwen/LFM3/Gemma/Granite and constrained JSON for
    SmolLM/other non-native models; validates tool calls and retries once with
-   repair feedback (non-streaming). Optional allowlisted server-side tool loop
+   repair feedback; supports SSE streaming (live no-tools passthrough and
+   buffered validated tool-mode chunks). Optional allowlisted server-side tool loop
    (`--execute-tools --builtin-tools echo,get_time --max-tool-rounds 3`) with
    explicit handler registration; unregistered tools are never executed and
    are returned to the client as validated tool calls. Large catalogs can be
@@ -40,7 +41,9 @@ no metering, no cloud dependency, no telemetry.
    at top-8). Optional `--verify-grounding` checks that final answers contain
    salient facts from executed tool results (numbers, short values, acronyms),
    runs bounded corrective turns naming missing facts, and fails closed with
-   422 if still ungrounded.
+   422 if still ungrounded. Supports SSE streaming: live passthrough when no
+   tools are sent, and validated/buffered OpenAI `chat.completion.chunk` SSE
+   for tool-mode responses.
 
 22-case eval results (2 CPU threads, Qwen3.5-0.8B Q4_K_M / SmolLM2-135M,
 thermal guard 78 °C, peak 73 °C):
@@ -131,8 +134,8 @@ Custom tool handlers can be embedded via `gateway.RegisterTool` and return
   tools for native models, constrained JSON for non-native models, validates
   tool calls, retries with repair feedback, and supports an opt-in allowlisted
   tool loop, deterministic `DirectResponse` value-copy, approval-required
-  escalation, and opt-in grounding verification with fail-closed 422
-  (`docs/gateway.md`).
+  escalation, opt-in grounding verification with fail-closed 422, and SSE
+  streaming (`docs/gateway.md`).
 - **Existing core (pre-pivot, still present):** ONNX Runtime engine with
   session pool/quantized dtypes/multi-input; TFLite cgo/mock engines; HTTP
   `/api/v1` + gRPC; API-key/JWT/RBAC middleware; Prometheus metrics;

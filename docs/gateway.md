@@ -24,9 +24,22 @@ Evidence (local 2-thread llama-server, 22-case eval):
 
 ## HTTP API
 
-`POST /v1/chat/completions` (non-streaming; `stream:true` returns 400). With no
-tools, the request is proxied raw to upstream. With tools, the gateway returns
-a normalized OpenAI `chat.completion` with validated `tool_calls` or content.
+`POST /v1/chat/completions`, non-streaming or SSE streaming.
+
+- With no tools (or `tools: null`), the request is proxied raw to upstream.
+  If upstream responds with `Content-Type: text/event-stream`, chunks are
+  relayed live as they arrive (flushed per read; including `stream: true`).
+- With tools, the gateway runs validation/repair (and optional allowlisted
+  tool loop/grounding) and returns a normalized OpenAI `chat.completion` with
+  validated `tool_calls` or content.
+- With tools and `stream: true`, the gateway emits OpenAI-compatible
+  `chat.completion.chunk` SSE after the response is validated (role delta,
+  content or tool-call deltas, finish delta, then `data: [DONE]`). This is
+  **buffered SSE compatibility** for streaming clients, not token-incremental
+  output; validation/upstream failures before streaming return normal JSON
+  error responses (4xx/5xx).
+- Tool-mode streaming still sends the same `X-GoEdgeInfer-*` headers before
+  the SSE body starts; no-tools raw passthrough leaves headers to upstream.
 
 Response headers:
 - `X-GoEdgeInfer-Strategy`: `native`, `constrained_json`, or `adapted_text`
@@ -115,7 +128,8 @@ handler.
 
 ## Limitations / next work
 
-- Non-streaming only.
+- Tool-mode streaming is buffered for validation/tool-loop integrity, not
+  token-incremental; no-tools requests stream live from upstream.
 - No arbitrary tool execution by design; handlers are Go code registered by the
   operator (CLI ships only safe built-ins).
 - Schema validation supports a JSON Schema subset (objects, arrays, required,
