@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"sync"
 
 	"github.com/kdsmith18542/GoEdgeInfer/internal/inference"
@@ -150,7 +151,13 @@ func (p *WorkerPool) Submit(modelID, modelVersion string, input interface{}) (<-
 			ModelID: modelID,
 			Input:   input,
 		}
-		_ = p.persistentQueue.Enqueue(taskCopy) // TODO: handle error/log
+		if err := p.persistentQueue.Enqueue(taskCopy); err != nil {
+			logging.Error("Failed to enqueue task to persistent queue", "error", err, "model_id", modelID)
+			errCh <- fmt.Errorf("persist task: %w", err)
+			close(errCh)
+			close(resultCh)
+			return resultCh, errCh
+		}
 
 		// Update queue depth metric
 		if depth, _ := p.persistentQueue.Len(); depth >= 0 {

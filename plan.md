@@ -90,6 +90,8 @@ orchestration, training foundation models.
   OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream; real
   OpenAI Python SDK smoke validated models.list, tool-required call, and
   both live no-tools and buffered tool-mode SSE streaming (peak 62 °C).
+  Worker pool now fails closed (logs + returns error via errCh) when the
+  persistent queue enqueue fails instead of silently ignoring it; test added.
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`
