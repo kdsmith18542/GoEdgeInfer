@@ -86,6 +86,16 @@ func TestModelManager_BadSignatureDoesNotRegister(t *testing.T) {
 	}
 }
 
+func TestModelManager_RejectsPathTraversal(t *testing.T) {
+	mgr := NewModelManager()
+	if _, err := mgr.LoadModel("traverse", "v1", "../outside/model.onnx", nil, nil, nil, nil); err == nil {
+		t.Fatal("expected traversal path to be rejected")
+	}
+	if _, ok := mgr.GetModel("traverse", "v1"); ok {
+		t.Fatal("rejected path model must not be registered")
+	}
+}
+
 func TestModelManager_MissingSignatureRejected(t *testing.T) {
 	path, sigPath, cfg := makeSignedFixture(t, []byte("signed model bytes"))
 	if err := os.Remove(sigPath); err != nil {

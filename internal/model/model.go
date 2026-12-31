@@ -85,6 +85,11 @@ func (m *ModelManager) LoadModel(id, version, path string, inputShape, outputSha
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	if strings.Contains(path, "..") || strings.ContainsRune(path, 0) {
+		return nil, errors.New("invalid model path: traversal sequences are not allowed")
+	}
+	path = filepath.Clean(path)
+
 	key := id
 	if version != "" {
 		key = id + ":" + version
@@ -162,6 +167,10 @@ func signatureConfig(metadata map[string]interface{}) *config.Config {
 }
 
 func verifyModelSignature(modelPath string, cfg *config.Config) error {
+	if strings.Contains(modelPath, "..") || strings.ContainsRune(modelPath, 0) {
+		return errors.New("invalid model path for signature verification")
+	}
+	modelPath = filepath.Clean(modelPath)
 	pubKeyPath := strings.TrimSpace(cfg.SignatureVerification.PublicKeyPem)
 	if pubKeyPath == "" {
 		return errors.New("signature verification enabled but public_key_pem is empty")
