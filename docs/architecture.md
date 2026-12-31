@@ -88,8 +88,10 @@ sequentially on the ONNX path (plan.md A5); real dynamic batching is B3.
 
 - **Current code:** `internal/app.NewServerWithConfig` always opens BadgerDB
   at `GOEDGEINFER_QUEUE_PATH` (default `./data/queue`) and passes it to the
-  worker pool; `Submit` enqueues every task. Startup runs
-  `RecoverFromPersistentQueue`.
+  worker pool; `Submit` persists each task with a unique ID and workers
+  acknowledge/delete it on completion (success or error). Startup runs
+  `RecoverFromPersistentQueue`, which lists pending tasks without deleting and
+  preserves model versions until acknowledged.
 - **Documented/planned pivot:** `realtime` default (in-memory dispatch) vs
   opt-in `durable` BadgerDB mode (`queue.mode`). Planned as plan.md B5; no
   `queue.mode` config field exists today.

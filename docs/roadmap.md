@@ -82,6 +82,10 @@
   - OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream
     (relays status/body; GET required); real OpenAI Python SDK smoke passed
     models.list, tool-required call, and streaming (no-tools + tool-mode).
+  - Persistent queue lifecycle fixed: unique task IDs, ack/delete on
+    completion (success or error), recovery lists pending tasks without
+    deleting, preserves model version, no re-enqueue drain loop, enqueue
+    errors fail closed.
 
 ## Now — prove the schema/constraint layer
 

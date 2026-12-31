@@ -91,7 +91,9 @@ orchestration, training foundation models.
   OpenAI Python SDK smoke validated models.list, tool-required call, and
   both live no-tools and buffered tool-mode SSE streaming (peak 62 °C).
   Worker pool now fails closed (logs + returns error via errCh) when the
-  persistent queue enqueue fails instead of silently ignoring it; test added.
+  persistent queue enqueue fails instead of silently ignoring it; pending task
+  lifecycle fixed (`EnqueueTask`/`ListTasks`/`DeleteTask`, ack on completion,
+  recovery preserves model version without re-enqueue drain loop); tests added.
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`
