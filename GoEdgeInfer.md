@@ -59,7 +59,7 @@ Current code:
   JSON parser.
 - `internal/schema/validator.go` — JSON Schema-subset validation.
 - `internal/gateway` + `cmd/edgegateway` — model-aware OpenAI-compatible
-  non-streaming proxy: native tools for native models (Qwen/LFM3/Gemma/
+  proxy with SSE streaming: native tools for native models (Qwen/LFM3/Gemma/
   Granite), constrained JSON for non-native (SmolLM), validation + repair,
   optional allowlisted tool loop (RegisterTool/builtins echo/get_time;
   unregistered calls returned to client, no arbitrary execution),
@@ -68,14 +68,16 @@ Current code:
   `VerifyGrounding` fact verification with bounded correction and fail-closed
   422, plus SSE streaming (live no-tools passthrough, buffered validated
   tool-mode chunks); see `docs/gateway.md`.
-- `cmd/schemaeval` — 22-case + 25-tool catalog eval harness with raw/native-
-  adapted/adapted/constrained/repair modes and RSS sampling.
+- `cmd/schemaeval` — 50-case + catalog eval harness (25-tool default, 100+
+  tool via `--extra-tools`) with raw/native-adapted/adapted/constrained/repair
+  modes and RSS sampling.
 - `scripts/schema_eval_cases.jsonl`, `scripts/gen_catalog_eval.py`,
   `scripts/schema_eval_cases_catalog.jsonl`.
 
 Measured footprint: Qwen3.5-0.8B ~1.0→1.2 GiB llama-server RSS (ctx 2–4K);
 SmolLM2-135M ~0.46→0.53 GiB; LFM3-1.7B ~1.86→1.97 GiB. Native tools:
-Qwen 21/22, LFM3 22/22; Smol constrained 6/22.
+Qwen 22-case 21/22 and 50-case 47/50, LFM3 22/22; Smol constrained 6/22.
+104-tool catalog through gateway `--max-tools 8`: 5/5.
 
 ## Existing pre-pivot core (still in tree, to simplify around pivot)
 
