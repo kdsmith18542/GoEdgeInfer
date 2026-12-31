@@ -209,6 +209,8 @@ Branch protection on `master` requires `checks`, `secret-scan`, and
 - `GOVERNANCE.md` — scope, maintainership, contribution, security/release policy
 - `docs/API.md` — existing HTTP API reference + known gaps
 - `docs/architecture.md` — current component map
+- `docs/benchmarks.md` — reproducible eval data, footprint/thermal conditions,
+  model hashes/license notes, and limitations
 - `SECURITY.md` — vulnerability reporting and secret policy
 
 ## License

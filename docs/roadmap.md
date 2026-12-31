@@ -152,8 +152,9 @@
   binary/CLI.
 - Safe tool dispatch helpers: allowlist, deterministic value copying,
   validation errors, human escalation for consequential actions.
-- Reproducible benchmark report + model/license notes; optional ONNX/TFLite
-  small-model structured-output path.
+- Reproducible benchmark report + model/license notes (`docs/benchmarks.md`,
+  2026-12-31) — done; optional ONNX/TFLite small-model structured-output path
+  remains future.
 - Fix remaining pre-pivot hygiene if paths kept: Docker image build
   verification on a host with Docker daemon; stronger kernel-level sandboxing
   (namespaces/seccomp/Landlock) beyond opt-in process-isolated model worker
