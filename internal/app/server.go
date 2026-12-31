@@ -281,9 +281,12 @@ func NewServerWithConfig(cfg *config.Config) (*Server, error) {
 	}
 
 	go func() {
-		grpcServer := grpc.NewServer()
+		grpcServer := grpc.NewServer(
+			grpc.UnaryInterceptor(grpcapi.APIKeyUnaryInterceptor(cfg.APIKey)),
+			grpc.StreamInterceptor(grpcapi.APIKeyStreamInterceptor(cfg.APIKey)),
+		)
 		proto.RegisterGoEdgeInferServiceServer(grpcServer, grpcapi.NewServer(engine, workerPool))
-		logger.Info(fmt.Sprintf("gRPC server listening on %s", lis.Addr().String()))
+		logger.Info(fmt.Sprintf("gRPC server listening on %s", lis.Addr().String()), zap.Bool("api_key_auth", cfg.APIKey != ""))
 		if err := grpcServer.Serve(lis); err != nil {
 			logger.Error("gRPC server error", zap.Error(err))
 		}

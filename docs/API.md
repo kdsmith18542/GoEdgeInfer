@@ -118,9 +118,13 @@ Remote model operations read S3 settings via `config.Load()` at request time.
 - `Infer(InferRequest) → InferResponse` (unary)
 - `StreamInfer(stream InferRequest) → stream InferResponse` (bidirectional)
 
-The gRPC server currently uses `input_floats` only and does **not** enforce
-the API key/JWT middleware; bind it to loopback or put an authenticating proxy
-in front until auth is added.
+When `api_key` is configured, both RPCs require gRPC metadata
+`x-api-key: <key>` (constant-time checked; missing/invalid returns
+`Unauthenticated`). When `api_key` is empty, gRPC runs in the same
+unauthenticated mode as the HTTP API. Server reflection is intentionally **not**
+registered (calls return `Unimplemented`). The listener is plaintext unless
+terminated by a TLS proxy; bind to loopback or front with TLS + auth for
+exposure. Requests use `input_floats` only.
 
 ## OpenAI-compatible [PLANNED — Phase B2]
 

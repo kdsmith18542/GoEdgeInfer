@@ -13,7 +13,7 @@ cmd/                        server entrypoint; goedgeinferctl CLI
 internal/
   app/          server wiring + lifecycle (builds router, pool, engines, queue)
   api/          gin handlers + router — the HTTP contract (source of truth)
-  grpcapi/      GoEdgeInferService server (no auth middleware currently)
+  grpcapi/      GoEdgeInferService server (x-api-key interceptors; no reflection)
   inference/    Engine interface; onnxruntime, tflite cgo/mock engines
   model/        ModelManager: registry, versioning, SHA256, S3 download
   worker/       goroutine pool, dispatch, pipeline execution
@@ -113,7 +113,8 @@ a placeholder for list/info methods (see `docs/API.md` known gaps).
 - `/api/v1/mgmt/*`: above plus JWT when `jwt.enabled` (HS256 wired from
   config; role/scope claims enforced by middleware); `/mgmt/system/config`
   additionally admin-only and `/mgmt/remote/models` checks role admin/ops.
-- gRPC: no auth middleware currently.
+- gRPC: `x-api-key` metadata auth (unary + stream interceptors) when
+  `api_key` is configured; server reflection not registered; plaintext listener.
 - Secrets come from env/vault. Never the repo (see `SECURITY.md`).
 - Audit logging is structured application logging (zap), not a durable audit
   store; coverage is partial (inference events, model info, remote list).

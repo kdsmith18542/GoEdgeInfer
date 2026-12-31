@@ -85,6 +85,8 @@ a demonstrated impact.
   registry write access for untrusted uploads.
 - Go is pinned at 1.27.5 (post-quantum hybrid TLS X25519MLKEM768 negotiated by
   default; copy test verifies) and ONNX Runtime is pinned at 1.32.0 (≥1.27.0
-  floor) in CI, scripts, and Dockerfile. Remaining A5.6 items (model worker
-  isolation, signed manifests, gRPC auth/reflection hardening, governance)
-  still apply before exposing untrusted model uploads; GGUF support is future.
+  floor) in CI, scripts, and Dockerfile. CI runs pinned `govulncheck v1.11.0`;
+  gRPC enforces `x-api-key` metadata auth on unary/stream RPCs when `api_key`
+  is configured and does not register server reflection (tested). Remaining
+  A5.6 items (model worker isolation, signed manifests, governance) still
+  apply before exposing untrusted model uploads; GGUF support is future.
