@@ -432,3 +432,35 @@ func TestAPI_UploadRemoteModel_Error(t *testing.T) {
 }
 
 // Add more management/edge case tests as needed for full coverage
+
+type versionCaptureEngine struct {
+	dummyEngine
+	gotModelID string
+	gotVersion string
+}
+
+func (e *versionCaptureEngine) UnloadModelWithTracing(modelID, version string, _ trace.Tracer) error {
+	e.gotModelID = modelID
+	e.gotVersion = version
+	return nil
+}
+
+func TestAPI_UnloadModelVersionedUsesVersionParam(t *testing.T) {
+	r := gin.Default()
+	engine := &versionCaptureEngine{}
+	pipeline := &processing.Pipeline{}
+	workerPool := worker.NewWorkerPool(engine, 1, nil, pipeline, nil)
+	apiInstance := newTestAPI(engine, workerPool, pipeline)
+	SetupRoutes(r, apiInstance, "testkey", config.JWTConfig{}, zap.NewNop())
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/models/test_model/versions/v2", nil)
+	req.Header.Set("X-API-Key", "testkey")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d %s", w.Code, w.Body.String())
+	}
+	if engine.gotModelID != "test_model" || engine.gotVersion != "v2" {
+		t.Fatalf("UnloadModelWithTracing got (%q,%q), want (test_model,v2)", engine.gotModelID, engine.gotVersion)
+	}
+}

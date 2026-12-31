@@ -183,7 +183,7 @@ func runCLI(args []string, stdout io.Writer) int {
 		}
 		_, _ = fmt.Fprintln(stdout, string(resp))
 	case "reload":
-		resp, err := doRequest("POST", "/api/v1/mgmt/system/reload", nil)
+		resp, err := doRequest("POST", "/reload", nil)
 		if err != nil {
 			_, _ = fmt.Fprintln(stdout, "Error:", err)
 			exitFunc(1)

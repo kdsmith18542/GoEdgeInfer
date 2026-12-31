@@ -19,7 +19,7 @@ export GOEDGEINFER_APIKEY=yourkey
 | `list-models` | `GET /api/v1/models` |
 | `load-model <id> <path> [version]` | `POST /api/v1/models` |
 | `unload-model <id>` | `DELETE /api/v1/models/:id` |
-| `reload` | `POST /api/v1/mgmt/system/reload` |
+| `reload` | `POST /reload` (wired reload signal) |
 | `list-remote` | `GET /api/v1/mgmt/remote/models` |
 | `upload-remote <local> <key>` | `POST /api/v1/mgmt/remote/upload` |
 | `delete-remote <key>` | `POST /api/v1/mgmt/remote/delete` |
@@ -33,9 +33,9 @@ Notes (verified at HEAD):
 - The CLI sends only `X-API-Key`; it has no Bearer JWT flag/header. Management
   commands above therefore require a server with `jwt.enabled: false`, or an
   authenticating proxy.
-- `reload` maps to the current `/api/v1/mgmt/system/reload` handler, which
-  returns an acknowledgment without actually reloading; the wired reload
-  signal is the server's legacy `POST /reload` route.
+- `reload` targets the wired `POST /reload` route (`{"status":"reload_triggered"}`,
+  `429` if a reload is already pending). The API route
+  `/api/v1/mgmt/system/reload` remains an acknowledgment stub.
 - `batch-infer` sends inputs sequentially and emits one result per line/entry.
 - Both the flag parser and the package-level `--server`/`--apikey` variables
   are synchronized in `runCLI`, so flags are no longer silently ignored.

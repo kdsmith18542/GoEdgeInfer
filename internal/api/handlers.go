@@ -456,8 +456,9 @@ func (a *API) UnloadModel(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, ErrorResponse{Error: "model id is required"})
 		return
 	}
+	version := c.Param("version")
 
-	if err := a.engine.UnloadModelWithTracing(modelID, "", a.tracer); err != nil {
+	if err := a.engine.UnloadModelWithTracing(modelID, version, a.tracer); err != nil {
 		status := http.StatusInternalServerError
 		if err == model.ErrModelNotFound {
 			status = http.StatusNotFound

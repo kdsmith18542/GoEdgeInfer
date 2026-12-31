@@ -11,12 +11,12 @@ All routes below are under `/api/v1`. They require the `X-API-Key` header (or
 
 | Method | Path | Body | Responses |
 |---|---|---|---|
-| GET | `/models` | — | `200 {"models":[...]}` (see known gap in `docs/API.md`) |
+| GET | `/models` | — | `200 {"models":[...]}` from the engine's loaded model registry |
 | POST | `/models` | `{"model_id":"...","model_path":"...","version":"optional"}` | `200 {"model_id","version","status":"model_loaded"}`; `409` duplicate; `500` load error |
 | GET | `/models/:model_id` | — | `200` model info; `404` |
 | DELETE | `/models/:model_id` | — | `200 {"status":"success","message":"model <id> unloaded successfully"}`; `404` |
 | GET | `/models/:model_id/versions/:version` | — | `200` version info; `404` |
-| DELETE | `/models/:model_id/versions/:version` | — | registered, but version param is currently ignored by the handler (see `docs/API.md` known gaps) |
+| DELETE | `/models/:model_id/versions/:version` | — | version-specific unload (`:version` passed to the engine) |
 
 Model IDs and versions must not contain `:`; empty IDs are rejected.
 
