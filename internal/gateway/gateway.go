@@ -108,6 +108,12 @@ type Gateway struct {
 	// MaxTools > 0 selects at most that many tools lexically relevant to the
 	// last user message before calling upstream (for large tool catalogs).
 	MaxTools int
+	// VerifyGrounding checks that final answers contain salient facts from
+	// executed tool results. Missing facts trigger up to GroundingRetries
+	// correction passes; if still missing, the request fails with 422.
+	VerifyGrounding bool
+	// GroundingRetries bounds corrective passes after an ungrounded answer.
+	GroundingRetries int
 
 	handlersMu sync.RWMutex
 	handlers   map[string]ToolHandler
@@ -127,13 +133,14 @@ func NewGateway(upstream, defaultModel, strategy string, repairAttempts int) (*G
 		repairAttempts = 0
 	}
 	g := &Gateway{
-		Upstream:       strings.TrimRight(upstream, "/"),
-		DefaultModel:   defaultModel,
-		RepairAttempts: repairAttempts,
-		Client:         &http.Client{Timeout: 120 * time.Second},
-		MaxToolRounds:  3,
-		handlers:       make(map[string]ToolHandler),
-		approvals:      make(map[string]bool),
+		Upstream:         strings.TrimRight(upstream, "/"),
+		DefaultModel:     defaultModel,
+		RepairAttempts:   repairAttempts,
+		Client:           &http.Client{Timeout: 120 * time.Second},
+		MaxToolRounds:    3,
+		GroundingRetries: 1,
+		handlers:         make(map[string]ToolHandler),
+		approvals:        make(map[string]bool),
 	}
 	if !auto {
 		g.Strategy = st
@@ -203,24 +210,12 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		strategy = SelectStrategy(model)
 	}
 	ad := schema.AdaptTools(tools, schema.AdaptOptions{MaxDescriptionChars: 110, MaxNameLen: 32})
-	var resp *ChatResponse
-	var callMeta string
-	switch strategy {
-	case StrategyNative:
-		resp, callMeta, err = g.nativeStrategy(req, tools)
-	case StrategyConstrainedJSON:
-		resp, callMeta, err = g.constrainedStrategy(req, ad)
-	case StrategyAdaptedText:
-		resp, callMeta, err = g.adaptedTextStrategy(req, ad)
-	default:
-		writeError(w, http.StatusInternalServerError, "unknown strategy")
-		return
-	}
+	resp, callMeta, err := g.callStrategy(req, tools, ad, strategy)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	rounds, approvals, err := g.runToolLoop(r.Context(), &req, tools, ad, strategy, &resp)
+	rounds, approvals, grounding, err := g.runToolLoop(r.Context(), &req, tools, ad, strategy, &resp)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -235,6 +230,9 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(approvals) > 0 {
 		w.Header().Set("X-GoEdgeInfer-Approval-Required", strings.Join(approvals, ","))
+	}
+	if grounding != "" {
+		w.Header().Set("X-GoEdgeInfer-Grounding", grounding)
 	}
 	if len(tools) < totalTools {
 		w.Header().Set("X-GoEdgeInfer-Tools-Selected", fmt.Sprintf("%d/%d", len(tools), totalTools))
@@ -278,18 +276,20 @@ func lastUserText(messages []Message) string {
 // is executed and the original response is returned for the client to handle.
 // Tools marked approval-required are never auto-executed; their names are
 // returned so the caller can route them to human approval.
-func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse) (int, []string, error) {
+func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse) (int, []string, string, error) {
 	if *resp == nil || len((*resp).Choices) == 0 {
-		return 0, nil, nil
+		return 0, nil, "", nil
 	}
+	userText := allUserText(req.Messages)
 	if calls := (*resp).Choices[0].Message.ToolCalls; len(calls) > 0 {
 		if required := g.requiredApprovals(calls); len(required) > 0 {
-			return 0, required, nil
+			return 0, required, "", nil
 		}
 	}
 	if !g.ExecuteTools || g.MaxToolRounds <= 0 {
-		return 0, nil, nil
+		return 0, nil, "", nil
 	}
+	var toolResults []string
 	rounds := 0
 	for rounds < g.MaxToolRounds {
 		calls := (*resp).Choices[0].Message.ToolCalls
@@ -297,7 +297,7 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 			break
 		}
 		if required := g.requiredApprovals(calls); len(required) > 0 {
-			return rounds, required, nil
+			return rounds, required, "", nil
 		}
 		if !g.hasHandlers(calls) {
 			break
@@ -309,30 +309,31 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 			args := map[string]any{}
 			if strings.TrimSpace(tc.Function.Arguments) != "" {
 				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
-					return rounds, nil, fmt.Errorf("invalid tool arguments for %s: %w", tc.Function.Name, err)
+					return rounds, nil, "", fmt.Errorf("invalid tool arguments for %s: %w", tc.Function.Name, err)
 				}
 			}
 			val, err := g.executeTool(ctx, tc.Function.Name, args)
 			if err != nil {
 				val = map[string]any{"error": err.Error()}
-			}
-			if len(calls) == 1 {
+			} else if len(calls) == 1 {
 				if dr, ok := asDirectResponse(val); ok {
 					direct = true
 					directContent = dr.Content
-				} else {
-					b, _ := json.Marshal(val)
-					results[i] = string(b)
 				}
+			}
+			if direct {
 				continue
 			}
 			b, _ := json.Marshal(val)
 			results[i] = string(b)
+			if err == nil && len(calls) > 0 {
+				toolResults = append(toolResults, results[i])
+			}
 		}
 		if direct {
 			*resp = directChatResponse(*resp, directContent)
 			rounds++
-			return rounds, nil, nil
+			return rounds, nil, "", nil
 		}
 		next := *req
 		next.Messages = append([]Message(nil), req.Messages...)
@@ -350,27 +351,78 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 			}
 		}
 		*req = next
-		var nextResp *ChatResponse
-		var meta string
-		var err error
-		switch strategy {
-		case StrategyNative:
-			nextResp, meta, err = g.nativeStrategy(next, tools)
-		case StrategyConstrainedJSON:
-			nextResp, meta, err = g.constrainedStrategy(next, ad)
-		case StrategyAdaptedText:
-			nextResp, meta, err = g.adaptedTextStrategy(next, ad)
-		default:
-			err = fmt.Errorf("unknown strategy")
-		}
+		nextResp, _, err := g.callStrategy(next, tools, ad, strategy)
 		if err != nil {
-			return rounds, nil, err
+			return rounds, nil, "", err
 		}
-		_ = meta
 		*resp = nextResp
 		rounds++
 	}
-	return rounds, nil, nil
+	if g.VerifyGrounding && len(toolResults) > 0 && len((*resp).Choices) > 0 && len((*resp).Choices[0].Message.ToolCalls) == 0 {
+		grounding, err := g.verifyGrounding(req, tools, ad, strategy, resp, toolResults, userText)
+		if err != nil {
+			return rounds, nil, "", err
+		}
+		return rounds, nil, grounding, nil
+	}
+	return rounds, nil, "", nil
+}
+
+func (g *Gateway) callStrategy(req ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy) (*ChatResponse, string, error) {
+	switch strategy {
+	case StrategyNative:
+		return g.nativeStrategy(req, tools)
+	case StrategyConstrainedJSON:
+		return g.constrainedStrategy(req, ad)
+	case StrategyAdaptedText:
+		return g.adaptedTextStrategy(req, ad)
+	default:
+		return nil, "", fmt.Errorf("unknown strategy")
+	}
+}
+
+// verifyGrounding checks that the final answer includes salient facts from
+// executed tool results, giving the model bounded correction attempts.
+func (g *Gateway) verifyGrounding(req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse, toolResults []string, userText string) (string, error) {
+	content := (*resp).Choices[0].Message.Content
+	missing := missingGroundingFacts(content, toolResults, userText)
+	if len(missing) == 0 {
+		return "verified", nil
+	}
+	messages := append([]Message(nil), req.Messages...)
+	messages = append(messages,
+		Message{Role: "assistant", Content: content},
+		Message{Role: "user", Content: groundingRepairText(missing)},
+	)
+	attempts := g.GroundingRetries
+	if attempts < 0 {
+		attempts = 0
+	}
+	for attempt := 0; attempt < attempts; attempt++ {
+		next := *req
+		next.Messages = messages
+		newResp, _, err := g.callStrategy(next, tools, ad, strategy)
+		if err != nil {
+			return "", err
+		}
+		if newResp == nil || len(newResp.Choices) == 0 {
+			return "", fmt.Errorf("grounding correction returned no choices")
+		}
+		if len(newResp.Choices[0].Message.ToolCalls) > 0 {
+			return "", fmt.Errorf("grounding correction returned tool calls instead of a final answer")
+		}
+		content = newResp.Choices[0].Message.Content
+		missing = missingGroundingFacts(content, toolResults, userText)
+		if len(missing) == 0 {
+			*resp = newResp
+			return "repaired", nil
+		}
+		messages = append(messages,
+			Message{Role: "assistant", Content: content},
+			Message{Role: "user", Content: groundingRepairText(missing)},
+		)
+	}
+	return "", fmt.Errorf("final answer is not grounded in tool results; missing facts: %s", formatMissingFacts(missing))
 }
 
 func (g *Gateway) proxyRaw(w http.ResponseWriter, body []byte) {

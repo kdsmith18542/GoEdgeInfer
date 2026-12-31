@@ -63,8 +63,10 @@ Current code:
   Granite), constrained JSON for non-native (SmolLM), validation + repair,
   optional allowlisted tool loop (RegisterTool/builtins echo/get_time;
   unregistered calls returned to client, no arbitrary execution),
-  `DirectResponse` verbatim value-copy, `RequireApproval` escalation, and
-  `MaxTools` lexical tool retrieval for large catalogs; see `docs/gateway.md`.
+  `DirectResponse` verbatim value-copy, `RequireApproval` escalation,
+  `MaxTools` lexical tool retrieval for large catalogs, and opt-in
+  `VerifyGrounding` fact verification with bounded correction and fail-closed
+  422; see `docs/gateway.md`.
 - `cmd/schemaeval` — 22-case + 25-tool catalog eval harness with raw/native-
   adapted/adapted/constrained/repair modes and RSS sampling.
 - `scripts/schema_eval_cases.jsonl`, `scripts/gen_catalog_eval.py`,

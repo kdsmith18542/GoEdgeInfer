@@ -43,12 +43,18 @@
     scripts/Dockerfile; vulnerable deps upgraded; full race tests pass.
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
     LFM3-1.7B compact (~2 GB).
+  - Gateway opt-in grounding verification (`--verify-grounding`): checks
+    final answers for salient tool-result facts (numbers/short strings/
+    acronyms/identifiers; numeric equivalence; excludes user-supplied facts),
+    bounded correction turns, 422 fail-closed, `X-GoEdgeInfer-Grounding`
+    header. Unit tests + real Qwen smoke (weather verified; docs fact-drop
+    failed closed 422 listing `60, LRU, TTL` after retry, peak 65 °C).
 
 ## Now — prove the schema/constraint layer
 
-- **Grounding for tool facts:** enforce/verify tool-supplied facts in final
-  answers (or default to DirectResponse for fact-bearing tools); docs failure
-  showed 0.8B can ignore tool details.
+- **Grounding beyond token presence:** current opt-in verification is a
+  heuristic fact-token check; semantic entailment, field-level policy, and
+  broader reliability evidence for corrected answers remain future work.
 - Expand eval to 30–100 cases incl. harder nested arrays and large-catalog
   retrieval evaluation (100+ tool generation/eval now supported via
   `--extra-tools` + `--max-tools`; dogfood Qwen native through gateway).

@@ -65,7 +65,14 @@ orchestration, training foundation models.
   `MaxToolRounds`); unregistered calls returned to client; `DirectResponse`
   verbatim value-copy; `RequireApproval` escalation header; docs in
   `docs/gateway.md`; no arbitrary shell. Real smoke with Qwen3.5-0.8B:
-  echo/get_time loops completed in 1 round.
+  echo/get_time loops completed in 1 round. Opt-in `VerifyGrounding` /
+  `--verify-grounding` extracts salient tool-result facts (numbers/short
+  strings/acronyms/identifiers, numeric equivalence, excludes facts already in
+  the user message), performs bounded corrective turns (`GroundingRetries`),
+  returns 422 if still ungrounded, and reports
+  `X-GoEdgeInfer-Grounding: verified|repaired`. Real Qwen smoke: weather answer
+  verified (`18`/`cloudy`); docs fact-drop returned 422 listing `60, LRU, TTL`
+  after one correction pass (peak 65 °C).
 - `scripts/schema_eval_cases.jsonl` (22 cases), `scripts/gen_catalog_eval.py`
   + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases),
   `scripts/schema_eval_cases_followup.jsonl` (5 multi-turn tool-result cases)
@@ -74,7 +81,9 @@ orchestration, training foundation models.
   retrieval for large catalogs (104-tool Qwen smoke 5/5 at top-8), custom
   handler docs in `docs/gateway.md`
 - Follow-up eval raw native Qwen3.5-0.8B: 4/5; docs fact "60 second TTL" was
-  dropped in favor of generic knowledge -> motivates value-copy/grounding.
+  dropped in favor of generic knowledge -> motivated `DirectResponse`
+  value-copy and opt-in grounding verification (heuristic token check; not
+  semantic entailment).
 - 30-case eval raw native Qwen3.5-0.8B: 28/30 (p95 2.74s, RSS ~1.18 GiB);
   native-repair with tool hints: 28/30 (p95 4.44s) — repair hints did not help
   the two no-call misses. Peak Tctl 72 °C.

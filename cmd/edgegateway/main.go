@@ -26,6 +26,8 @@ func main() {
 	approvalTools := flag.String("approval-tools", "", "comma-separated tool names requiring human approval (not auto-executed)")
 	maxToolRounds := flag.Int("max-tool-rounds", 3, "maximum server-side tool execution rounds")
 	maxTools := flag.Int("max-tools", 0, "select at most N lexically relevant tools for the last user message (0 = off)")
+	verifyGrounding := flag.Bool("verify-grounding", false, "verify final answers include salient facts from executed tool results")
+	groundingRetries := flag.Int("grounding-retries", 1, "correction attempts when --verify-grounding detects missing facts")
 	flag.Parse()
 
 	gw, err := gateway.NewGateway(*upstream, *model, *strategy, *repair)
@@ -35,6 +37,8 @@ func main() {
 	gw.ExecuteTools = *executeTools
 	gw.MaxToolRounds = *maxToolRounds
 	gw.MaxTools = *maxTools
+	gw.VerifyGrounding = *verifyGrounding
+	gw.GroundingRetries = *groundingRetries
 	if *executeTools && strings.TrimSpace(*builtinTools) != "" {
 		var names []string
 		for _, n := range strings.Split(*builtinTools, ",") {
@@ -60,7 +64,7 @@ func main() {
 		Handler:           gw.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	fmt.Printf("edgegateway listening on %s -> %s (strategy=%s, repair=%d, execute-tools=%v, builtins=%s, approval-tools=%s, max-rounds=%d, max-tools=%d)\n",
-		*listen, *upstream, *strategy, *repair, *executeTools, *builtinTools, *approvalTools, *maxToolRounds, *maxTools)
+	fmt.Printf("edgegateway listening on %s -> %s (strategy=%s, repair=%d, execute-tools=%v, builtins=%s, approval-tools=%s, max-rounds=%d, max-tools=%d, verify-grounding=%v, grounding-retries=%d)\n",
+		*listen, *upstream, *strategy, *repair, *executeTools, *builtinTools, *approvalTools, *maxToolRounds, *maxTools, *verifyGrounding, *groundingRetries)
 	log.Fatal(srv.ListenAndServe())
 }
