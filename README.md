@@ -37,7 +37,10 @@ no metering, no cloud dependency, no telemetry.
    explicit handler registration; unregistered tools are never executed and
    are returned to the client as validated tool calls. Large catalogs can be
    filtered with `--max-tools N` (lexical tool retrieval; 104-tool smoke 5/5
-   at top-8).
+   at top-8). Optional `--verify-grounding` checks that final answers contain
+   salient facts from executed tool results (numbers, short values, acronyms),
+   runs bounded corrective turns naming missing facts, and fails closed with
+   422 if still ungrounded.
 
 22-case eval results (2 CPU threads, Qwen3.5-0.8B Q4_K_M / SmolLM2-135M,
 thermal guard 78 °C, peak 73 °C):
@@ -63,9 +66,12 @@ selectively.
 
 Multi-turn tool-result follow-up eval (5 cases): Qwen3.5-0.8B native **4/5**;
 the miss ignored a tool-provided "60 second TTL" fact and answered from general
-knowledge — hence the gateway's `DirectResponse` verbatim value-copy option and
-approval-required policy (`docs/gateway.md`). The problem is not considered
-solved; see `plan.md` Phase 1.
+knowledge — hence the gateway's `DirectResponse` verbatim value-copy option,
+approval-required policy, and opt-in `--verify-grounding` (`docs/gateway.md`).
+In a real Qwen smoke, a weather answer was verified (`18`/`cloudy`), while the
+docs fact-drop case failed closed with 422 after a correction pass listing
+`60, LRU, TTL`. The check is heuristic (token presence, not semantic
+entailment); see `plan.md` Phase 1.
 
 ## Footprint-first model targets
 
@@ -124,8 +130,9 @@ Custom tool handlers can be embedded via `gateway.RegisterTool` and return
   compatible non-streaming proxy in front of llama-server; auto-selects native
   tools for native models, constrained JSON for non-native models, validates
   tool calls, retries with repair feedback, and supports an opt-in allowlisted
-  tool loop, deterministic `DirectResponse` value-copy, and approval-required
-  escalation (`docs/gateway.md`).
+  tool loop, deterministic `DirectResponse` value-copy, approval-required
+  escalation, and opt-in grounding verification with fail-closed 422
+  (`docs/gateway.md`).
 - **Existing core (pre-pivot, still present):** ONNX Runtime engine with
   session pool/quantized dtypes/multi-input; TFLite cgo/mock engines; HTTP
   `/api/v1` + gRPC; API-key/JWT/RBAC middleware; Prometheus metrics;
@@ -174,7 +181,8 @@ Branch protection on `master` requires `checks`, `secret-scan`, and
 - `plan.md` — FOSS pivot plan, experiments, and kill criteria
 - `docs/roadmap.md` — done / now / next
 - `docs/gateway.md` — edge gateway API, strategies, allowlisted tool loop,
-  DirectResponse, approval escalation, custom handler embedding
+  DirectResponse, approval escalation, grounding verification, custom handler
+  embedding
 - `GoEdgeInfer.md` — architecture and design notes
 - `docs/API.md` — existing HTTP API reference + known gaps
 - `docs/architecture.md` — current component map

@@ -34,6 +34,9 @@ Response headers:
 - `X-GoEdgeInfer-Tool-Rounds`: server-side executed tool rounds count (when > 0)
 - `X-GoEdgeInfer-Approval-Required`: comma-separated tool names requiring
   human approval (tool calls are returned untouched for approval).
+- `X-GoEdgeInfer-Grounding`: `verified` or `repaired` when
+  `--verify-grounding` checked the final answer (absent when disabled or when
+  no server-side tool result fed the answer).
 
 `GET /healthz` returns `{"status":"ok"}`.
 
@@ -62,6 +65,23 @@ go run ./cmd/edgegateway \
   message) and send at most N tools upstream. Response header
   `X-GoEdgeInfer-Tools-Selected: N/M` reports filtering. 104-tool Qwen smoke
   with `--max-tools 8` passed all 5 catalog cases.
+
+### Grounding verification (opt-in)
+
+`--verify-grounding` / `Gateway.VerifyGrounding` checks that the final
+assistant answer mentions salient facts from executed tool results: numbers
+(compared numerically, so `12.5` matches `12.50`), short string values,
+acronyms and identifiers in longer text. Facts already present in the user's
+own message are not required. On a miss, the gateway sends up to
+`--grounding-retries` (default 1, `Gateway.GroundingRetries`) corrective turns
+naming the missing facts; if the answer is still ungrounded it returns HTTP
+422 with the missing facts rather than a potentially wrong answer. Successful
+checks report `X-GoEdgeInfer-Grounding: verified|repaired`.
+
+This is a heuristic and opt-in: handlers that return large/noisy records
+should format the facts they want checked or use `DirectResponse` (which
+bypasses model rewriting entirely). Grounding correction does not execute
+additional tool calls; a correction that returns tool calls fails with 422.
 
 ### Deterministic value-copy (`DirectResponse`)
 
@@ -101,5 +121,7 @@ handler.
 - Schema validation supports a JSON Schema subset (objects, arrays, required,
   additionalProperties, enum, types, anyOf/oneOf); richer JSON Schema keywords
   are not enforced.
+- Grounding verification is heuristic (numeric/short-string/acronym/
+  identifier tokens), not semantic entailment.
 - Multi-turn follow-up eval and larger tool-catalog retrieval remain active
   work; see `plan.md`.
