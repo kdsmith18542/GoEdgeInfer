@@ -1,10 +1,11 @@
 # `goedgeinferctl`
 
 ```sh
-goedgeinferctl --server <url> --apikey <key> <command> [args...]
+goedgeinferctl --server <url> --apikey <key> [--token <jwt>] <command> [args...]
 # or:
 export GOEDGEINFER_SERVER=http://localhost:8080
 export GOEDGEINFER_APIKEY=yourkey
+export GOEDGEINFER_TOKEN=your-jwt   # optional; sent as Authorization: Bearer for mgmt
 ```
 
 > Corrected 2026-12-30: the previous claim that
@@ -30,9 +31,10 @@ export GOEDGEINFER_APIKEY=yourkey
 
 Notes (verified at HEAD):
 
-- The CLI sends only `X-API-Key`; it has no Bearer JWT flag/header. Management
-  commands above therefore require a server with `jwt.enabled: false`, or an
-  authenticating proxy.
+- The CLI sends `X-API-Key` plus `Authorization: Bearer <token>` when
+  `--token` / `GOEDGEINFER_TOKEN` is set. Management commands against a server
+  with `jwt.enabled: true` need a token satisfying its configured
+  issuer/audience/role/scope; local `jwt generate` can mint an HS256 token.
 - `reload` targets the wired `POST /reload` route (`{"status":"reload_triggered"}`,
   `429` if a reload is already pending). The API route
   `/api/v1/mgmt/system/reload` remains an acknowledgment stub.

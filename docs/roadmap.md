@@ -92,6 +92,8 @@
   - System metrics wired: `metrics.RegisterSysMetrics()` called from server
     startup, exposing CPU/memory/disk Prometheus gauges; tests verify
     registration.
+  - CLI JWT support: `--token` / `GOEDGEINFER_TOKEN` sends `Authorization:
+    Bearer` alongside `X-API-Key` (tested end-to-end against httptest).
 
 ## Now — prove the schema/constraint layer
 

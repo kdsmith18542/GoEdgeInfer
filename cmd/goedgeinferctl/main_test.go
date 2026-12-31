@@ -18,9 +18,11 @@ func TestDoRequest_Success(t *testing.T) {
 	defer server.Close()
 	oldServerURL := *serverURL
 	oldAPIKey := *apiKey
+	oldBearer := *bearerToken
 	*serverURL = server.URL
 	*apiKey = "test"
-	defer func() { *serverURL = oldServerURL; *apiKey = oldAPIKey }()
+	*bearerToken = ""
+	defer func() { *serverURL = oldServerURL; *apiKey = oldAPIKey; *bearerToken = oldBearer }()
 	resp, err := doRequest("GET", "/test", nil)
 	if err != nil || !strings.Contains(string(resp), "ok") {
 		t.Errorf("expected ok response, got %v, %s", err, resp)
@@ -35,9 +37,11 @@ func TestDoRequest_Error(t *testing.T) {
 	defer server.Close()
 	oldServerURL := *serverURL
 	oldAPIKey := *apiKey
+	oldBearer := *bearerToken
 	*serverURL = server.URL
 	*apiKey = "test"
-	defer func() { *serverURL = oldServerURL; *apiKey = oldAPIKey }()
+	*bearerToken = ""
+	defer func() { *serverURL = oldServerURL; *apiKey = oldAPIKey; *bearerToken = oldBearer }()
 	_, err := doRequest("GET", "/fail", nil)
 	if err == nil {
 		t.Error("expected error for 400 response")
@@ -176,5 +180,30 @@ func TestCLI_ReloadUsesWiredRoute(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "reload_triggered") {
 		t.Fatalf("reload output missing response: %s", buf.String())
+	}
+}
+
+func TestCLI_TokenFlagSendsBearerJWT(t *testing.T) {
+	var gotAuth, gotAPIKey string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		gotAPIKey = r.Header.Get("X-API-Key")
+		_, _ = w.Write([]byte(`{"models":["test_model"]}`))
+	}))
+	defer server.Close()
+	oldServerURL, oldAPIKey, oldBearer := *serverURL, *apiKey, *bearerToken
+	defer func() {
+		*serverURL, *apiKey, *bearerToken = oldServerURL, oldAPIKey, oldBearer
+	}()
+	buf := &bytes.Buffer{}
+	args := filterTestFlags([]string{"goedgeinferctl", "--server", server.URL, "--apikey", "key-1", "--token", "jwt-1", "list-models"})
+	if code := runCLI(args, buf); code != 0 {
+		t.Fatalf("list-models returned %d: %s", code, buf.String())
+	}
+	if gotAuth != "Bearer jwt-1" {
+		t.Fatalf("Authorization header = %q, want Bearer jwt-1", gotAuth)
+	}
+	if gotAPIKey != "key-1" {
+		t.Fatalf("X-API-Key header = %q, want key-1", gotAPIKey)
 	}
 }
