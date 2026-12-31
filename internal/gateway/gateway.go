@@ -108,6 +108,7 @@ type Gateway struct {
 
 	handlersMu sync.RWMutex
 	handlers   map[string]ToolHandler
+	approvals  map[string]bool
 }
 
 // NewGateway validates flags and constructs a Gateway.
@@ -129,6 +130,7 @@ func NewGateway(upstream, defaultModel, strategy string, repairAttempts int) (*G
 		Client:         &http.Client{Timeout: 120 * time.Second},
 		MaxToolRounds:  3,
 		handlers:       make(map[string]ToolHandler),
+		approvals:      make(map[string]bool),
 	}
 	if !auto {
 		g.Strategy = st
@@ -205,7 +207,7 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	rounds, err := g.runToolLoop(r.Context(), &req, tools, ad, strategy, &resp)
+	rounds, approvals, err := g.runToolLoop(r.Context(), &req, tools, ad, strategy, &resp)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
@@ -218,15 +220,28 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	if rounds > 0 {
 		w.Header().Set("X-GoEdgeInfer-Tool-Rounds", fmt.Sprintf("%d", rounds))
 	}
+	if len(approvals) > 0 {
+		w.Header().Set("X-GoEdgeInfer-Approval-Required", strings.Join(approvals, ","))
+	}
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
 // runToolLoop executes allowlisted tools and asks the model again, up to
 // MaxToolRounds times. If any returned call has no registered handler, nothing
 // is executed and the original response is returned for the client to handle.
-func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse) (int, error) {
-	if !g.ExecuteTools || g.MaxToolRounds <= 0 || *resp == nil || len((*resp).Choices) == 0 {
-		return 0, nil
+// Tools marked approval-required are never auto-executed; their names are
+// returned so the caller can route them to human approval.
+func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []schema.Tool, ad *schema.Adaptation, strategy Strategy, resp **ChatResponse) (int, []string, error) {
+	if *resp == nil || len((*resp).Choices) == 0 {
+		return 0, nil, nil
+	}
+	if calls := (*resp).Choices[0].Message.ToolCalls; len(calls) > 0 {
+		if required := g.requiredApprovals(calls); len(required) > 0 {
+			return 0, required, nil
+		}
+	}
+	if !g.ExecuteTools || g.MaxToolRounds <= 0 {
+		return 0, nil, nil
 	}
 	rounds := 0
 	for rounds < g.MaxToolRounds {
@@ -234,23 +249,43 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 		if len(calls) == 0 {
 			break
 		}
+		if required := g.requiredApprovals(calls); len(required) > 0 {
+			return rounds, required, nil
+		}
 		if !g.hasHandlers(calls) {
 			break
 		}
 		results := make([]string, len(calls))
+		directContent := ""
+		direct := false
 		for i, tc := range calls {
 			args := map[string]any{}
 			if strings.TrimSpace(tc.Function.Arguments) != "" {
 				if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
-					return rounds, fmt.Errorf("invalid tool arguments for %s: %w", tc.Function.Name, err)
+					return rounds, nil, fmt.Errorf("invalid tool arguments for %s: %w", tc.Function.Name, err)
 				}
 			}
 			val, err := g.executeTool(ctx, tc.Function.Name, args)
 			if err != nil {
 				val = map[string]any{"error": err.Error()}
 			}
+			if len(calls) == 1 {
+				if dr, ok := asDirectResponse(val); ok {
+					direct = true
+					directContent = dr.Content
+				} else {
+					b, _ := json.Marshal(val)
+					results[i] = string(b)
+				}
+				continue
+			}
 			b, _ := json.Marshal(val)
 			results[i] = string(b)
+		}
+		if direct {
+			*resp = directChatResponse(*resp, directContent)
+			rounds++
+			return rounds, nil, nil
 		}
 		next := *req
 		next.Messages = append([]Message(nil), req.Messages...)
@@ -282,13 +317,13 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 			err = fmt.Errorf("unknown strategy")
 		}
 		if err != nil {
-			return rounds, err
+			return rounds, nil, err
 		}
 		_ = meta
 		*resp = nextResp
 		rounds++
 	}
-	return rounds, nil
+	return rounds, nil, nil
 }
 
 func (g *Gateway) proxyRaw(w http.ResponseWriter, body []byte) {

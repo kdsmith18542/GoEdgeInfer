@@ -57,7 +57,13 @@ raw 5/5 (adapted text 3/5, constrained 2/5). SmolLM2-135M can emit constrained
 JSON fast (p95 0.55 s) but is too weak for general tool calling (6/22). So the
 gateway is **model-aware** — preserve native tool calling where available, use
 constrained JSON only for non-native models, and apply schema adaptation
-selectively. The problem is not considered solved; see `plan.md` Phase 1.
+selectively.
+
+Multi-turn tool-result follow-up eval (5 cases): Qwen3.5-0.8B native **4/5**;
+the miss ignored a tool-provided "60 second TTL" fact and answered from general
+knowledge — hence the gateway's `DirectResponse` verbatim value-copy option and
+approval-required policy (`docs/gateway.md`). The problem is not considered
+solved; see `plan.md` Phase 1.
 
 ## Footprint-first model targets
 
@@ -100,8 +106,12 @@ go run ./cmd/edgegateway --listen :8090 --upstream http://127.0.0.1:8080 --model
 
 # optional allowlisted server-side tool loop (built-ins echo, get_time)
 go run ./cmd/edgegateway --listen :8090 --upstream http://127.0.0.1:8080 \
-  --model qwen3.5-0.8b --execute-tools --builtin-tools echo,get_time --max-tool-rounds 3
+  --model qwen3.5-0.8b --execute-tools --builtin-tools echo,get_time --max-tool-rounds 3 \
+  --approval-tools send_email
 ```
+
+Custom tool handlers can be embedded via `gateway.RegisterTool` and return
+`gateway.DirectResponse` for verbatim value-copy; see `docs/gateway.md`.
 
 ## What works today
 
@@ -111,7 +121,9 @@ go run ./cmd/edgegateway --listen :8090 --upstream http://127.0.0.1:8080 \
 - **Model-aware gateway (new):** `cmd/edgegateway` / `internal/gateway` OpenAI
   compatible non-streaming proxy in front of llama-server; auto-selects native
   tools for native models, constrained JSON for non-native models, validates
-  tool calls, and retries once with repair feedback (no tool execution yet).
+  tool calls, retries with repair feedback, and supports an opt-in allowlisted
+  tool loop, deterministic `DirectResponse` value-copy, and approval-required
+  escalation (`docs/gateway.md`).
 - **Existing core (pre-pivot, still present):** ONNX Runtime engine with
   session pool/quantized dtypes/multi-input; TFLite cgo/mock engines; HTTP
   `/api/v1` + gRPC; API-key/JWT/RBAC middleware; Prometheus metrics;
@@ -159,6 +171,8 @@ Branch protection on `master` requires `checks`, `secret-scan`, and
 
 - `plan.md` — FOSS pivot plan, experiments, and kill criteria
 - `docs/roadmap.md` — done / now / next
+- `docs/gateway.md` — edge gateway API, strategies, allowlisted tool loop,
+  DirectResponse, approval escalation, custom handler embedding
 - `GoEdgeInfer.md` — architecture and design notes
 - `docs/API.md` — existing HTTP API reference + known gaps
 - `docs/architecture.md` — current component map

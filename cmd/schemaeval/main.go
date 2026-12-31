@@ -23,21 +23,35 @@ import (
 
 type evalCase struct {
 	ID        string          `json:"id"`
-	Prompt    string          `json:"prompt"`
+	Prompt    string          `json:"prompt,omitempty"`
+	Messages  []chatMessage   `json:"messages,omitempty"`
 	Tools     json.RawMessage `json:"tools"`
 	Expect    expectation     `json:"expect"`
 	MaxTokens int             `json:"max_tokens,omitempty"`
 }
 
 type expectation struct {
-	Tool      string         `json:"tool,omitempty"`
-	Arguments map[string]any `json:"arguments,omitempty"`
-	NoCall    bool           `json:"no_call,omitempty"`
+	Tool          string         `json:"tool,omitempty"`
+	Arguments     map[string]any `json:"arguments,omitempty"`
+	NoCall        bool           `json:"no_call,omitempty"`
+	FinalContains []string       `json:"final_contains,omitempty"`
+}
+
+type chatToolCall struct {
+	ID       string `json:"id,omitempty"`
+	Type     string `json:"type,omitempty"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
 }
 
 type chatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role       string         `json:"role"`
+	Content    string         `json:"content"`
+	ToolCallID string         `json:"tool_call_id,omitempty"`
+	Name       string         `json:"name,omitempty"`
+	ToolCalls  []chatToolCall `json:"tool_calls,omitempty"`
 }
 
 type chatRequest struct {
@@ -248,8 +262,8 @@ func loadCases(path string) ([]evalCase, error) {
 		if err := json.Unmarshal([]byte(line), &c); err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", path, lineNo, err)
 		}
-		if c.ID == "" || c.Prompt == "" || len(c.Tools) == 0 {
-			return nil, fmt.Errorf("%s:%d: missing id/prompt/tools", path, lineNo)
+		if c.ID == "" || (c.Prompt == "" && len(c.Messages) == 0) || len(c.Tools) == 0 {
+			return nil, fmt.Errorf("%s:%d: missing id/prompt-or-messages/tools", path, lineNo)
 		}
 		out = append(out, c)
 	}
@@ -271,13 +285,14 @@ func runCase(client *http.Client, server, model, mode string, mi modeInfo, maxTo
 	if c.MaxTokens > 0 {
 		base.MaxTokens = c.MaxTokens
 	}
+	baseMessages := c.Messages
+	if len(baseMessages) == 0 {
+		baseMessages = []chatMessage{{Role: "user", Content: c.Prompt}}
+	}
 	var messages []chatMessage
 	switch {
 	case mi.native:
-		messages = []chatMessage{
-			{Role: "system", Content: "You are a helpful assistant. Call a tool only when it is needed. If no tool is needed, answer normally."},
-			{Role: "user", Content: c.Prompt},
-		}
+		messages = prependSystem(baseMessages, "You are a helpful assistant. Call a tool only when it is needed. If no tool is needed, answer normally.")
 		if mi.raw {
 			base.Tools = toOpenAITools(tools)
 		} else {
@@ -285,11 +300,10 @@ func runCase(client *http.Client, server, model, mode string, mi modeInfo, maxTo
 		}
 		base.ToolChoice = "auto"
 	case mi.constrained:
-		sys := ad.SystemPromptJSON()
-		messages = []chatMessage{{Role: "system", Content: sys}, {Role: "user", Content: c.Prompt}}
+		messages = prependSystem(baseMessages, ad.SystemPromptJSON())
 		base.ResponseFormat = structuredResponseFormat(ad)
 	default:
-		messages = []chatMessage{{Role: "system", Content: ad.SystemPrompt()}, {Role: "user", Content: c.Prompt}}
+		messages = prependSystem(baseMessages, ad.SystemPrompt())
 	}
 
 	attempts := 1
@@ -382,6 +396,25 @@ func scoreChoice(mi modeInfo, ad *schema.Adaptation, tools []schema.Tool, expect
 			parseErr = err.Error()
 		}
 	}
+	if len(expect.FinalContains) > 0 {
+		if parseErr != "" {
+			return false, "", nil, parseErr, ""
+		}
+		if len(calls) > 0 {
+			return false, calls[0].Name, calls[0].Arguments, "", "expected final answer but model called a tool"
+		}
+		content := choice.Message.Content
+		if ans, ok := schema.ParseJSONAnswer(content); ok {
+			content = ans
+		}
+		lower := strings.ToLower(content)
+		for _, want := range expect.FinalContains {
+			if !strings.Contains(lower, strings.ToLower(want)) {
+				return false, "", nil, "", fmt.Sprintf("final answer missing %q: %s", want, content)
+			}
+		}
+		return true, "", nil, "", ""
+	}
 	if expect.NoCall {
 		if len(calls) == 0 && parseErr == "" {
 			return true, "", nil, "", ""
@@ -453,10 +486,35 @@ func structuredResponseFormat(ad *schema.Adaptation) map[string]any {
 }
 
 func expectLabel(e expectation) string {
+	if len(e.FinalContains) > 0 {
+		return "final:" + strings.Join(e.FinalContains, ",")
+	}
 	if e.NoCall {
 		return "no_call"
 	}
 	return e.Tool
+}
+
+func prependSystem(messages []chatMessage, protocol string) []chatMessage {
+	var existing []string
+	rest := make([]chatMessage, 0, len(messages))
+	for _, m := range messages {
+		if strings.EqualFold(m.Role, "system") {
+			if strings.TrimSpace(m.Content) != "" {
+				existing = append(existing, m.Content)
+			}
+			continue
+		}
+		rest = append(rest, m)
+	}
+	combined := protocol
+	if len(existing) > 0 {
+		combined = strings.Join(existing, "\n\n") + "\n\n" + protocol
+	}
+	out := make([]chatMessage, 0, len(rest)+1)
+	out = append(out, chatMessage{Role: "system", Content: combined})
+	out = append(out, rest...)
+	return out
 }
 
 func toOpenAITools(tools []schema.Tool) []map[string]any {

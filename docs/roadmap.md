@@ -29,6 +29,9 @@
     constrained JSON, schema validation, repair, non-streaming) + allowlisted
     tool loop (built-ins echo/get_time, unregistered calls returned to client);
     real Qwen smoke completed echo/get_time loops in 1 round.
+  - Added `DirectResponse` verbatim value-copy, `RequireApproval` /
+    `--approval-tools` escalation, `docs/gateway.md`, and 5-case multi-turn
+    follow-up eval (Qwen native 4/5; missed a tool-supplied 60s TTL fact).
   - Low-RSS Qwen check (ctx1024/cache0): 21/22, RSS 0.96→1.13 GiB; honest
     footprint ~1.1–1.2 GiB for Qwen 0.8B, Smol ~0.5 GiB.
   - Footprint targets locked: Qwen3.5-0.8B + SmolLM2-135M default (≤1 GB),
@@ -36,13 +39,14 @@
 
 ## Now — prove the schema/constraint layer
 
-- **Tool loop next:** multi-turn eval for tool-result follow-ups, deterministic
-  value-copy/concierge fallback, human escalation for consequential actions,
-  handler config/registration docs; optional streaming.
+- **Grounding for tool facts:** enforce/verify tool-supplied facts in final
+  answers (or default to DirectResponse for fact-bearing tools); docs failure
+  showed 0.8B can ignore tool details.
 - Expand eval to 30–100 cases incl. catalog scale/retrieval (100+ tools,
   overflow) and harder nested arrays.
 - Improve repair strategy (constrained retry/stronger feedback); current
   repair loop did not materially help.
+- Optional streaming for final answers.
 - Schema compaction/retrieval only if proven on larger catalogs or non-native
   models; current 25-tool catalog showed no gain.
 - Simplify/retire old metered/SaaS language and verify docs match code.
