@@ -120,3 +120,14 @@ func TestUploadModelToS3_Error(t *testing.T) {
 		t.Error("expected error for missing file or bad endpoint")
 	}
 }
+
+func TestS3PathsRejectTraversal(t *testing.T) {
+	ctx := context.Background()
+	if err := DownloadModelFromS3(ctx, "badendpoint", "bucket", "key", "secret", "region", false, "object", "../escape.onnx"); err == nil {
+		t.Fatal("expected traversal destination path to be rejected")
+	}
+	cfg := &config.Config{}
+	if err := UploadModelToS3(ctx, cfg, "../etc/passwd", "object"); err == nil {
+		t.Fatal("expected traversal local path to be rejected")
+	}
+}

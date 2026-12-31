@@ -42,6 +42,10 @@ func TestONNXRuntimeEngine_LoadModel_Errors(t *testing.T) {
 	if err == nil {
 		t.Error("expected error for missing model file")
 	}
+	bad := &model.Model{ID: "badpath", Path: "../escape.onnx"}
+	if err := engine.LoadModel(bad); err == nil {
+		t.Error("expected error for traversal model path")
+	}
 	// Load a real model, then try to load again
 	m2 := &model.Model{ID: "test", Path: getTestModelPath(t)}
 	_ = engine.LoadModel(m2)

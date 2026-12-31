@@ -365,12 +365,16 @@ func (e *ONNXRuntimeEngine) LoadModel(m *model.Model) error {
 	if _, exists := e.models[key]; exists {
 		return fmt.Errorf("model with ID %s is already loaded", key)
 	}
+	if strings.TrimSpace(m.Path) == "" || strings.Contains(m.Path, "..") || strings.ContainsRune(m.Path, 0) {
+		return fmt.Errorf("invalid model path")
+	}
+	modelPath := filepath.Clean(m.Path)
 
-	if _, err := os.Stat(m.Path); os.IsNotExist(err) {
-		return fmt.Errorf("model file not found: %s", m.Path)
+	if _, err := os.Stat(modelPath); os.IsNotExist(err) {
+		return fmt.Errorf("model file not found: %s", modelPath)
 	}
 
-	inputInfos, outputInfos, err := ort.GetInputOutputInfo(m.Path)
+	inputInfos, outputInfos, err := ort.GetInputOutputInfo(modelPath)
 	if err != nil {
 		return fmt.Errorf("failed to get input/output info: %w", err)
 	}
@@ -406,7 +410,7 @@ func (e *ONNXRuntimeEngine) LoadModel(m *model.Model) error {
 	n := sessionPoolSize()
 	pool := make(chan *sessionSlot, n)
 	for i := 0; i < n; i++ {
-		slot, err := createSessionSlot(m.Path, inputNames, outputNames, inputTypes, outputTypes, inputDims, outputDims, sessionOpts)
+		slot, err := createSessionSlot(modelPath, inputNames, outputNames, inputTypes, outputTypes, inputDims, outputDims, sessionOpts)
 		if err != nil {
 			for existing := range pool {
 				existing.destroy()
@@ -418,7 +422,7 @@ func (e *ONNXRuntimeEngine) LoadModel(m *model.Model) error {
 
 	e.models[key] = &ONNXModel{
 		modelID:     m.ID,
-		modelPath:   m.Path,
+		modelPath:   modelPath,
 		inputNames:  inputNames,
 		outputNames: outputNames,
 		inputDims:   inputDims,
@@ -429,7 +433,7 @@ func (e *ONNXRuntimeEngine) LoadModel(m *model.Model) error {
 		pool:        pool,
 	}
 
-	logging.Info("Loaded ONNX model", "model_id", key, "path", m.Path,
+	logging.Info("Loaded ONNX model", "model_id", key, "path", modelPath,
 		"inputs", len(inputNames), "outputs", len(outputNames), "sessions", n)
 	return nil
 }
