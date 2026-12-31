@@ -14,16 +14,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     git \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Go 1.23.11
-RUN wget -q https://go.dev/dl/go1.23.11.linux-amd64.tar.gz -O /tmp/go.tar.gz \
+# Install Go 1.27.5
+RUN wget -q https://go.dev/dl/go1.27.5.linux-amd64.tar.gz -O /tmp/go.tar.gz \
     && tar -C /usr/local -xzf /tmp/go.tar.gz \
     && rm /tmp/go.tar.gz
 ENV PATH="/usr/local/go/bin:${PATH}"
 ENV GOPATH="/go"
 ENV PATH="${GOPATH}/bin:${PATH}"
 
-# Install ONNX Runtime v1.22.0 with GPU support
-RUN wget -q https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-gpu-1.22.0.tgz -O /tmp/onnxruntime.tgz \
+# Install ONNX Runtime v1.32.0 with CUDA 12 GPU support (floor >=1.27.0)
+RUN wget -q https://github.com/microsoft/onnxruntime/releases/download/v1.32.0/onnxruntime-linux-x64-gpu_cuda12-1.32.0.tgz -O /tmp/onnxruntime.tgz \
     && mkdir -p /opt/onnxruntime \
     && tar -xzf /tmp/onnxruntime.tgz -C /opt/onnxruntime --strip-components=1 \
     && rm /tmp/onnxruntime.tgz

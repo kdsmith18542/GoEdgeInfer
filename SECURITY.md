@@ -83,7 +83,8 @@ a demonstrated impact.
   retrievable. The old dead ECDSA helper was removed (A5.2, 2026-12-31).
   Model isolation/worker sandboxing (A5.6) is still future work; restrict
   registry write access for untrusted uploads.
-- The ONNX Runtime dependency is currently pinned at 1.22.0, below the A5.6
-  minimum of 1.27.0, and GGUF support is not implemented yet. See `plan.md`
-  Phase A.5 / A5.6 for the hardening required before exposing untrusted model
-  uploads.
+- Go is pinned at 1.27.5 (post-quantum hybrid TLS X25519MLKEM768 negotiated by
+  default; copy test verifies) and ONNX Runtime is pinned at 1.32.0 (≥1.27.0
+  floor) in CI, scripts, and Dockerfile. Remaining A5.6 items (model worker
+  isolation, signed manifests, gRPC auth/reflection hardening, governance)
+  still apply before exposing untrusted model uploads; GGUF support is future.

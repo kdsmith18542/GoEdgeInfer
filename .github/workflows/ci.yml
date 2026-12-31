@@ -17,7 +17,7 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     env:
-      ORT_VERSION: "1.22.0" # keep in sync with scripts/ort-version.txt
+      ORT_VERSION: "1.32.0" # keep in sync with scripts/ort-version.txt (floor >=1.27.0)
     steps:
       - uses: actions/checkout@v4
 
