@@ -72,7 +72,7 @@ a demonstrated impact.
   true; role/scope claims are checked. `/api/v1/mgmt/system/config` is
   admin-only.
 - Rate limiting is a single process-wide token bucket (10 rps, burst 20), not
-  per-key; per-key limits and quotas are planned in Phase C3.
+  per-key; per-key limits are not implemented.
 - Request IDs are added as `X-Request-ID`. Audit events are structured log
   lines, not a durable audit store.
 - Model files are untrusted native-code inputs. **Model signature verification

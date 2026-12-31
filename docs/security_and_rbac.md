@@ -42,8 +42,8 @@ Example JWT claims:
 ## Rate limiting
 
 One global token bucket per process (10 rps, burst 20) shared by all clients
-and keys, skipping `/health` and `/metrics`. Per-key rate limits and quotas
-are planned in Phase C3.
+and keys, skipping `/health` and `/metrics`. Per-key rate limits are not
+implemented.
 
 ## Audit logging
 
