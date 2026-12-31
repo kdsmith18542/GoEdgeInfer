@@ -118,6 +118,9 @@ orchestration, training foundation models.
   `/api/v1/mgmt/system/reload` signals reload channel (200/429/503), legacy
   `/reload` shares channel; both audited; model load/unload/error audited.
   Router-backed CLI contract test covers all commands against real API router.
+  Benchmarks report: `docs/benchmarks.md` consolidates 22/30/50-case results,
+  catalog retrieval, RSS/thermal conditions, model hashes/licenses,
+  reproduction commands, and limitations.
   Grounding
   field-level policy: `GroundedResult{Value, RequiredFacts}` lets handlers
   specify exact facts (numeric/token/phrase) replacing heuristic extraction;

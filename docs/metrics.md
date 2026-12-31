@@ -50,6 +50,6 @@ audit store.
 
 ## Benchmarks
 
-`docs/benchmarks.md` (planned, B6): tokens/sec, TTFT, peak RSS for reference
-models on reference hardware, re-run per release. Marketing-grade — keep it
-honest. The file does not exist yet.
+`docs/benchmarks.md` (2026-12-31): local 22/30/50-case tool-calling results,
+large-catalog retrieval, RSS/thermal conditions, model hashes/licenses, and
+limitations. Re-run on the target host per release and keep it honest.
