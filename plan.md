@@ -88,7 +88,10 @@ orchestration, training foundation models.
   like `ls` matching inside "tools"); adversarial unit tests added; 104-tool
   catalog gateway smoke re-run 5/5 (p95 2731ms, RSS peak 1124 MiB, 61 °C);
   304-tool catalog (`--extra-tools 280`) via gateway `--max-tools 8`: 5/5
-  (p95 2631ms, RSS peak 1124.7 MiB, 64 °C).
+  (p95 2631ms, RSS peak 1124.7 MiB, 64 °C). Near-name adversarial selection:
+  penalize unmatched name tokens so lookup_invoice outranks
+  lookup_invoice_archive/draft/etc; unit test with 8 distractors ahead of
+  target asserts target ranks first.
   OpenAI SDK compatibility: `GET /v1/models` passthrough to upstream; real
   OpenAI Python SDK smoke validated models.list, tool-required call, and
   both live no-tools and buffered tool-mode SSE streaming (peak 62 °C).

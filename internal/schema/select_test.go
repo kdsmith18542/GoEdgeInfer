@@ -126,3 +126,38 @@ func TestSelectToolsCamelCaseTokens(t *testing.T) {
 		t.Fatalf("camelCase tool name not matched: %+v", selected)
 	}
 }
+
+func TestSelectToolsNearNameDistractors(t *testing.T) {
+	target := Tool{
+		Name:        "lookup_invoice",
+		Description: "Look up an invoice by invoice ID.",
+		Parameters: Schema{
+			"type": "object",
+			"properties": map[string]any{
+				"invoice_id": map[string]any{"type": "string"},
+			},
+			"required": []any{"invoice_id"},
+		},
+	}
+	distractorSuffixes := []string{"draft", "archive", "history", "preview", "template", "export", "notes", "batch"}
+	tools := make([]Tool, 0, len(distractorSuffixes)+1)
+	for _, suffix := range distractorSuffixes {
+		tools = append(tools, Tool{
+			Name:        "lookup_invoice_" + suffix,
+			Description: "Look up an archived invoice by invoice ID.",
+			Parameters: Schema{
+				"type": "object",
+				"properties": map[string]any{
+					"invoice_id": map[string]any{"type": "string"},
+				},
+				"required": []any{"invoice_id"},
+			},
+		})
+	}
+	// Put distractors first to verify specificity beats stable-order ties.
+	tools = append(tools, target)
+	selected := SelectTools(tools, "Look up invoice INV-2048.", 3)
+	if len(selected) == 0 || selected[0].Name != "lookup_invoice" {
+		t.Fatalf("near-name distractor outranked target: %+v", selected)
+	}
+}
