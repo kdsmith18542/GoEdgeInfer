@@ -14,6 +14,7 @@ import (
 	"os"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -566,9 +567,13 @@ func parseProcStatusMemory(status string) (rssMB, hwmMB float64, err error) {
 		}
 		switch fields[0] {
 		case "VmRSS:":
-			fmt.Sscanf(fields[1], "%f", &rssMB)
+			if v, err := strconv.ParseFloat(fields[1], 64); err == nil {
+				rssMB = v
+			}
 		case "VmHWM:":
-			fmt.Sscanf(fields[1], "%f", &hwmMB)
+			if v, err := strconv.ParseFloat(fields[1], 64); err == nil {
+				hwmMB = v
+			}
 		}
 	}
 	if rssMB == 0 && hwmMB == 0 {
