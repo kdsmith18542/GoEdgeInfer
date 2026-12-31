@@ -53,15 +53,19 @@
     OpenAI `chat.completion.chunk` SSE ending `[DONE]` (buffered, not
     token-incremental); tests for live relay, content/tool-call chunks, and
     JSON errors before streaming.
+  - Eval expanded to 50 cases (20 harder nested-array/object, enum, precision,
+    multi-tool restraint, extraction cases): Qwen3.5-0.8B raw native 47/50
+    (94.0%, p95 3.12s, RSS peak 1.20 GiB, 69 °C); 104-tool catalog through
+    gateway `--max-tools 8`: 5/5 (p95 2.64s, RSS peak 1.12 GiB, 68 °C).
 
 ## Now — prove the schema/constraint layer
 
 - **Grounding beyond token presence:** current opt-in verification is a
   heuristic fact-token check; semantic entailment, field-level policy, and
   broader reliability evidence for corrected answers remain future work.
-- Expand eval to 30–100 cases incl. harder nested arrays and large-catalog
-  retrieval evaluation (100+ tool generation/eval now supported via
-  `--extra-tools` + `--max-tools`; dogfood Qwen native through gateway).
+- Broaden eval evidence further (LFM3/Smol on harder set, adversarial
+  retrieval at larger catalogs, semantic grounding checks); 50-case and
+  104-tool catalog runs now exist.
 - Improve repair strategy (constrained retry/stronger feedback); current
   repair loop did not materially help.
 - True token-incremental streaming for tool-mode final answers (current

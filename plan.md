@@ -59,8 +59,8 @@ orchestration, training foundation models.
   raw/native-adapted/native-repair/adapted/constrained/repair modes, p95
   latency, server RSS sampling, JSON output
 - `cmd/edgegateway` + `internal/gateway`: model-aware OpenAI-compatible
-  non-streaming proxy; native tools for native models, constrained JSON for
-  non-native; validation + repair; optional allowlisted server-side tool loop
+  proxy with SSE streaming; native tools for native models, constrained JSON
+  for non-native; validation + repair; optional allowlisted server-side tool loop
   (`ExecuteTools`, `RegisterTool`, built-ins `echo`/`get_time`,
   `MaxToolRounds`); unregistered calls returned to client; `DirectResponse`
   verbatim value-copy; `RequireApproval` escalation header; docs in
@@ -77,9 +77,16 @@ orchestration, training foundation models.
   `stream:true` get validated/buffered OpenAI `chat.completion.chunk` SSE ending
   in `[DONE]` (not token-incremental); tests cover live passthrough, content and
   tool-call chunks, and JSON errors before streaming.
-- `scripts/schema_eval_cases.jsonl` (22 cases), `scripts/gen_catalog_eval.py`
-  + `scripts/schema_eval_cases_catalog.jsonl` (25-tool catalog cases),
+- `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
+  objects/arrays, enums, precision, multi-tool restraint, extraction),
+  `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`
+  (25-tool catalog; `--extra-tools N` for 100+),
   `scripts/schema_eval_cases_followup.jsonl` (5 multi-turn tool-result cases)
+- 50-case eval raw native Qwen3.5-0.8B: 47/50 (94.0%), p95 3.12s, RSS peak
+  1204 MiB, peak Tctl 69 °C; failures were 3 no-tool-call cases
+  (`required_arg_inference`, `bool_and_int_inventory`, `update_order_items`).
+  104-tool catalog through `edgegateway --max-tools 8` (Qwen native): 5/5,
+  p95 2.64s, RSS peak 1124 MiB, 68 °C. Test enforces 50 unique cases parse.
 - Gateway policy: `DirectResponse` verbatim value-copy, `RequireApproval` /
   `--approval-tools` escalation header, `MaxTools`/`--max-tools` lexical tool
   retrieval for large catalogs (104-tool Qwen smoke 5/5 at top-8), custom

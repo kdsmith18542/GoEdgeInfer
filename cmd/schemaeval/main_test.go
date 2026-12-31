@@ -33,6 +33,39 @@ func TestLoadCasesSample(t *testing.T) {
 	}
 }
 
+func TestAllEvalCasesUniqueAndValid(t *testing.T) {
+	cases, err := loadCases("../../scripts/schema_eval_cases.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 50 {
+		t.Fatalf("expected 50 eval cases, got %d", len(cases))
+	}
+	seen := make(map[string]bool, len(cases))
+	for _, c := range cases {
+		if seen[c.ID] {
+			t.Fatalf("duplicate case id %q", c.ID)
+		}
+		seen[c.ID] = true
+		tools, err := parseToolsForTest(string(c.Tools))
+		if err != nil {
+			t.Fatalf("case %s tools: %v", c.ID, err)
+		}
+		if c.Expect.Tool != "" {
+			found := false
+			for _, tool := range tools {
+				if tool.Name == c.Expect.Tool {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("case %s expects unknown tool %q", c.ID, c.Expect.Tool)
+			}
+		}
+	}
+}
+
 func TestParseMode(t *testing.T) {
 	for _, m := range []string{"raw", "native-repair", "native-adapted", "native-adapted-repair", "adapted", "constrained", "repair", "constrained-repair"} {
 		if _, err := parseMode(m); err != nil {
