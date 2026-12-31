@@ -21,9 +21,16 @@ var (
 )
 
 type groundingFact struct {
-	display string
-	key     string
-	num     *big.Rat
+	display  string
+	key      string
+	num      *big.Rat
+	explicit bool
+}
+
+type groundingSource struct {
+	raw      string
+	explicit bool
+	required []string
 }
 
 // parseFactNumber parses a plain decimal number (commas allowed) into an exact
@@ -42,14 +49,30 @@ func parseFactNumber(raw string) (*big.Rat, bool) {
 }
 
 func addGroundingFact(facts map[string]groundingFact, raw string) {
+	addGroundingFactMode(facts, raw, false)
+}
+
+func addGroundingFactExplicit(facts map[string]groundingFact, raw string) {
+	addGroundingFactMode(facts, raw, true)
+}
+
+func addGroundingFactMode(facts map[string]groundingFact, raw string, explicit bool) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return
 	}
+	upgrade := func(existing groundingFact) groundingFact {
+		if explicit && !existing.explicit {
+			existing.explicit = true
+		}
+		return existing
+	}
 	if num, ok := parseFactNumber(raw); ok {
 		key := "num:" + num.RatString()
-		if _, exists := facts[key]; !exists {
-			facts[key] = groundingFact{display: raw, key: key, num: num}
+		if existing, exists := facts[key]; exists {
+			facts[key] = upgrade(existing)
+		} else {
+			facts[key] = groundingFact{display: raw, key: key, num: num, explicit: explicit}
 		}
 		return
 	}
@@ -57,8 +80,10 @@ func addGroundingFact(facts map[string]groundingFact, raw string) {
 		return
 	}
 	key := "str:" + strings.ToLower(raw)
-	if _, exists := facts[key]; !exists {
-		facts[key] = groundingFact{display: raw, key: key}
+	if existing, exists := facts[key]; exists {
+		facts[key] = upgrade(existing)
+	} else {
+		facts[key] = groundingFact{display: raw, key: key, explicit: explicit}
 	}
 }
 
@@ -177,12 +202,37 @@ func factMatches(text string, f groundingFact) bool {
 }
 
 // missingGroundingFacts returns tool-result facts absent from content and not
-// already supplied in the user's own messages.
+// already supplied in the user's own messages (heuristic sources only).
 func missingGroundingFacts(content string, toolResults []string, userText string) []string {
-	facts := collectToolFacts(toolResults)
+	sources := make([]groundingSource, len(toolResults))
+	for i, raw := range toolResults {
+		sources[i] = groundingSource{raw: raw}
+	}
+	return missingGroundingFactsForSources(content, sources, userText)
+}
+
+func missingGroundingFactsForSources(content string, sources []groundingSource, userText string) []string {
+	facts := make(map[string]groundingFact)
+	for _, src := range sources {
+		if src.explicit {
+			for _, required := range src.required {
+				addGroundingFactExplicit(facts, required)
+			}
+			continue
+		}
+		for key, fact := range collectToolFacts([]string{src.raw}) {
+			if existing, exists := facts[key]; exists {
+				if fact.explicit && !existing.explicit {
+					facts[key] = fact
+				}
+				continue
+			}
+			facts[key] = fact
+		}
+	}
 	missing := make([]string, 0, len(facts))
 	for _, f := range facts {
-		if factMatches(userText, f) {
+		if !f.explicit && factMatches(userText, f) {
 			continue
 		}
 		if factMatches(content, f) {

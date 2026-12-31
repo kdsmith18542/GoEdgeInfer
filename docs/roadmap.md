@@ -122,9 +122,11 @@
 
 ## Now — prove the schema/constraint layer
 
-- **Grounding beyond token presence:** current opt-in verification is a
-  heuristic fact-token check; semantic entailment, field-level policy, and
-  broader reliability evidence for corrected answers remain future work.
+- **Grounding beyond token presence:** opt-in verification supports explicit
+  field-level policies via handler `GroundedResult.RequiredFacts`
+  (numeric/token/phrase matching) in addition to heuristic extraction;
+  semantic entailment and broader reliability evidence for corrected answers
+  remain future work.
 - Broaden eval evidence further (adversarial retrieval at larger catalogs,
   semantic grounding checks); 50-case runs for Qwen/LFM3/Smol and 104-tool
   catalog now exist.

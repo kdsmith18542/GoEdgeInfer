@@ -267,3 +267,104 @@ func TestGroundingConstrainedStrategy(t *testing.T) {
 		t.Fatalf("unexpected content: %q", resp.Choices[0].Message.Content)
 	}
 }
+
+func TestMissingGroundingFactsExplicitPolicy(t *testing.T) {
+	src := groundingSource{
+		raw:      `{"balance":"12.50","internal":"secret-metadata"}`,
+		explicit: true,
+		required: []string{"12.50"},
+	}
+	if missing := missingGroundingFactsForSources("Balance is 12.5.", []groundingSource{src}, ""); len(missing) != 0 {
+		t.Fatalf("explicit numeric fact should match numerically, got %v", missing)
+	}
+	// Only explicit facts are required; heuristic fields in Value are ignored.
+	if missing := missingGroundingFactsForSources("Balance is 12.5.", []groundingSource{src}, ""); len(missing) != 0 {
+		t.Fatalf("heuristic secret-metadata should not be required, got %v", missing)
+	}
+	// Explicit facts are required even when the user message also contains them.
+	if missing := missingGroundingFactsForSources("Done.", []groundingSource{src}, "My balance is 12.50"); len(missing) != 1 || missing[0] != "12.50" {
+		t.Fatalf("explicit fact should remain required despite user text, got %v", missing)
+	}
+	// Explicit empty list disables fact requirements for that result.
+	empty := groundingSource{raw: `{"status":"ok"}`, explicit: true}
+	for _, content := range []string{"", "Done."} {
+		if missing := missingGroundingFactsForSources(content, []groundingSource{empty}, ""); len(missing) != 0 {
+			t.Fatalf("explicit empty facts should require nothing, got %v", missing)
+		}
+	}
+}
+
+func TestGroundedResultHTTPExplicitPolicy(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			_ = json.NewEncoder(w).Encode(testUpstreamResp("", weatherToolCall()))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("Balance is 12.5."))
+	}))
+	defer up.Close()
+	gw, err := NewGateway(up.URL, "", "native", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.RegisterTool("get_weather", func(_ context.Context, _ map[string]any) (any, error) {
+		return GroundedResult{
+			Value:         map[string]any{"balance": "12.50", "internal": "ignore-me"},
+			RequiredFacts: []string{"12.50"},
+		}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gw.ExecuteTools = true
+	gw.MaxToolRounds = 2
+	gw.VerifyGrounding = true
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"What is the balance?"}],"tools":` + weatherTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Grounding") != "verified" {
+		t.Fatalf("grounding header = %q", rr.Header().Get("X-GoEdgeInfer-Grounding"))
+	}
+}
+
+func TestGroundedResultEmptyFactsRequiresNothing(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			_ = json.NewEncoder(w).Encode(testUpstreamResp("", weatherToolCall()))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("All done, no specific values."))
+	}))
+	defer up.Close()
+	gw, err := NewGateway(up.URL, "", "native", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = gw.RegisterTool("get_weather", func(_ context.Context, _ map[string]any) (any, error) {
+		return GroundedResult{Value: map[string]any{"status": "ok"}, RequiredFacts: []string{}}, nil
+	})
+	gw.ExecuteTools = true
+	gw.MaxToolRounds = 2
+	gw.VerifyGrounding = true
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Do it"}],"tools":` + weatherTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Grounding") != "verified" {
+		t.Fatalf("grounding header = %q", rr.Header().Get("X-GoEdgeInfer-Grounding"))
+	}
+}
