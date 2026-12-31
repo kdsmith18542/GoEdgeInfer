@@ -43,7 +43,8 @@ no metering, no cloud dependency, no telemetry.
    runs bounded corrective turns naming missing facts, and fails closed with
    422 if still ungrounded. Supports SSE streaming: live passthrough when no
    tools are sent, and validated/buffered OpenAI `chat.completion.chunk` SSE
-   for tool-mode responses.
+   for tool-mode responses. Enforces OpenAI `tool_choice` (`auto`, `required`,
+   `none`, named function) with repair across all strategies.
 
 22-case eval results (2 CPU threads, Qwen3.5-0.8B Q4_K_M / SmolLM2-135M,
 thermal guard 78 °C, peak 73 °C):
@@ -145,8 +146,8 @@ Custom tool handlers can be embedded via `gateway.RegisterTool` and return
   tools for native models, constrained JSON for non-native models, validates
   tool calls, retries with repair feedback, and supports an opt-in allowlisted
   tool loop, deterministic `DirectResponse` value-copy, approval-required
-  escalation, opt-in grounding verification with fail-closed 422, and SSE
-  streaming (`docs/gateway.md`).
+  escalation, opt-in grounding verification with fail-closed 422, SSE
+  streaming, and `tool_choice` enforcement (`docs/gateway.md`).
 - **Existing core (pre-pivot, still present):** ONNX Runtime engine with
   session pool/quantized dtypes/multi-input; TFLite cgo/mock engines; HTTP
   `/api/v1` + gRPC; API-key/JWT/RBAC middleware; Prometheus metrics;

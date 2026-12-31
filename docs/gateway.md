@@ -43,6 +43,28 @@ Evidence (local 2-thread llama-server):
 - Tool-mode streaming still sends the same `X-GoEdgeInfer-*` headers before
   the SSE body starts; no-tools raw passthrough leaves headers to upstream.
 
+### Tool choice enforcement
+
+The gateway honors OpenAI `tool_choice` values:
+
+- omitted / `"auto"`: existing behavior (model may call a tool or answer).
+- `"required"`: the response must contain at least one tool call.
+- `"none"`: the response must not contain tool calls.
+- `{"type":"function","function":{"name":"..."}}`: every returned tool call
+  must be that named tool; unknown names or malformed values return `400`
+  before calling upstream.
+
+Enforcement applies to native tools, constrained JSON, and adapted-text
+strategies: violations trigger bounded repair attempts using tool-choice-aware
+prompts, and a response still violating `tool_choice` returns `422`. An
+explicitly named tool is preserved even if `--max-tools` filtering would
+otherwise drop it. After server-side tool execution, `tool_choice` is cleared
+for the follow-up call so the model can produce the final answer.
+
+Real smoke: the `update_order_items` case missed the tool call in raw eval;
+with `tool_choice: "required"` llama-server called `updateOrder` with exact
+line-item arguments and the gateway validated it (repair-attempts 0 and 1).
+
 Response headers:
 - `X-GoEdgeInfer-Strategy`: `native`, `constrained_json`, or `adapted_text`
 - `X-GoEdgeInfer-Validation`: `valid` (or error response status 422)

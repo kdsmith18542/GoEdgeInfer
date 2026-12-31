@@ -76,7 +76,13 @@ orchestration, training foundation models.
   live-proxied when upstream returns `text/event-stream`; tool requests with
   `stream:true` get validated/buffered OpenAI `chat.completion.chunk` SSE ending
   in `[DONE]` (not token-incremental); tests cover live passthrough, content and
-  tool-call chunks, and JSON errors before streaming.
+  tool-call chunks, and JSON errors before streaming. `tool_choice`
+  enforcement: `auto`, `required`, `none`, and named function validated across
+  native/constrained/adapted strategies with tool-choice-aware repair and 422
+  fail-closed; unknown function rejected 400; named tool preserved under
+  `--max-tools`; cleared after server-side tool execution. Real Qwen smoke:
+  previously missed `update_order_items` returned valid `updateOrder` call
+  with `tool_choice:"required"`.
 - `scripts/schema_eval_cases.jsonl` (50 cases: 30 base + 20 harder nested
   objects/arrays, enums, precision, multi-tool restraint, extraction),
   `scripts/gen_catalog_eval.py` + `scripts/schema_eval_cases_catalog.jsonl`

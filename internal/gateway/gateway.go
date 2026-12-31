@@ -187,9 +187,27 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		g.proxyRaw(w, r, body)
 		return
 	}
+	tc, err := parseToolChoice(req.ToolChoice)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if tc.mode == "function" && !hasToolNamed(tools, tc.name) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("tool_choice references unknown tool %q", tc.name))
+		return
+	}
+	allTools := tools
 	totalTools := len(tools)
 	if g.MaxTools > 0 && len(tools) > g.MaxTools {
 		tools = schema.SelectTools(tools, lastUserText(req.Messages), g.MaxTools)
+		if tc.mode == "function" && !hasToolNamed(tools, tc.name) {
+			for _, tool := range allTools {
+				if tool.Name == tc.name {
+					tools = append(tools, tool)
+					break
+				}
+			}
+		}
 		selectedJSON, err := openAIToolsJSON(tools)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
@@ -339,6 +357,9 @@ func (g *Gateway) runToolLoop(ctx context.Context, req *ChatRequest, tools []sch
 		}
 		next := *req
 		next.Messages = append([]Message(nil), req.Messages...)
+		// The forced tool choice applies to the initial call; after executing
+		// tools the follow-up may produce the final answer.
+		next.ToolChoice = nil
 		if strategy == StrategyNative {
 			next.Messages = append(next.Messages, Message{Role: "assistant", Content: (*resp).Choices[0].Message.Content, ToolCalls: calls})
 			for i, tc := range calls {
@@ -507,6 +528,10 @@ func (g *Gateway) callUpstream(req ChatRequest) (*upstreamResponse, error) {
 }
 
 func (g *Gateway) nativeStrategy(req ChatRequest, tools []schema.Tool) (*ChatResponse, string, error) {
+	tc, err := parseToolChoice(req.ToolChoice)
+	if err != nil {
+		return nil, "", err
+	}
 	messages := append([]Message(nil), req.Messages...)
 	var lastErr string
 	for attempt := 0; attempt <= g.RepairAttempts; attempt++ {
@@ -539,6 +564,11 @@ func (g *Gateway) nativeStrategy(req ChatRequest, tools []schema.Tool) (*ChatRes
 			}
 		}
 		if parseErr == "" {
+			if err := validateToolChoice(tc, toolCallNames(calls)); err != nil {
+				parseErr = err.Error()
+			}
+		}
+		if parseErr == "" {
 			return normalizeNativeResponse(out, choice), "valid", nil
 		}
 		lastErr = parseErr
@@ -547,13 +577,17 @@ func (g *Gateway) nativeStrategy(req ChatRequest, tools []schema.Tool) (*ChatRes
 		}
 		messages = append(messages,
 			Message{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls},
-			Message{Role: "user", Content: repairText(StrategyNative, lastErr, schema.ToolHints(tools))},
+			Message{Role: "user", Content: repairText(StrategyNative, lastErr, schema.ToolHints(tools), tc)},
 		)
 	}
 	return nil, "", fmt.Errorf("tool call failed validation after repair: %s", lastErr)
 }
 
 func (g *Gateway) constrainedStrategy(req ChatRequest, ad *schema.Adaptation) (*ChatResponse, string, error) {
+	tc, err := parseToolChoice(req.ToolChoice)
+	if err != nil {
+		return nil, "", err
+	}
 	messages := withSystemPrompt(req.Messages, ad.SystemPromptJSON())
 	var lastErr string
 	for attempt := 0; attempt <= g.RepairAttempts; attempt++ {
@@ -570,6 +604,9 @@ func (g *Gateway) constrainedStrategy(req ChatRequest, ad *schema.Adaptation) (*
 		choice := out.Choices[0]
 		resp, err := responseFromConstrained(choice, ad, out)
 		if err == nil {
+			err = validateToolChoiceResponse(tc, resp)
+		}
+		if err == nil {
 			return resp, "valid", nil
 		}
 		lastErr = err.Error()
@@ -578,13 +615,17 @@ func (g *Gateway) constrainedStrategy(req ChatRequest, ad *schema.Adaptation) (*
 		}
 		messages = append(messages,
 			Message{Role: "assistant", Content: choice.Message.Content},
-			Message{Role: "user", Content: repairText(StrategyConstrainedJSON, lastErr, ad.ToolHints())},
+			Message{Role: "user", Content: repairText(StrategyConstrainedJSON, lastErr, ad.ToolHints(), tc)},
 		)
 	}
 	return nil, "", fmt.Errorf("constrained output failed validation after repair: %s", lastErr)
 }
 
 func (g *Gateway) adaptedTextStrategy(req ChatRequest, ad *schema.Adaptation) (*ChatResponse, string, error) {
+	tc, err := parseToolChoice(req.ToolChoice)
+	if err != nil {
+		return nil, "", err
+	}
 	messages := withSystemPrompt(req.Messages, ad.SystemPrompt())
 	var lastErr string
 	for attempt := 0; attempt <= g.RepairAttempts; attempt++ {
@@ -603,28 +644,37 @@ func (g *Gateway) adaptedTextStrategy(req ChatRequest, ad *schema.Adaptation) (*
 		if parseErr != nil {
 			lastErr = parseErr.Error()
 		} else if len(calls) == 0 {
-			return &ChatResponse{
-				ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, req.Model),
-				Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", Content: choice.Message.Content}, FinishReason: "stop"}},
-				Usage:   out.Usage,
-			}, "no_call", nil
+			if tcErr := validateToolChoice(tc, nil); tcErr != nil {
+				lastErr = tcErr.Error()
+			} else {
+				return &ChatResponse{
+					ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, req.Model),
+					Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", Content: choice.Message.Content}, FinishReason: "stop"}},
+					Usage:   out.Usage,
+				}, "no_call", nil
+			}
 		} else {
 			restored, err := ad.Resolve(calls[0])
 			if err == nil {
-				return &ChatResponse{
-					ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, req.Model),
-					Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", ToolCalls: []ToolCall{toOpenAIToolCall("call_1", restored)}}, FinishReason: "tool_calls"}},
-					Usage:   out.Usage,
-				}, "valid", nil
+				if tcErr := validateToolChoice(tc, []string{restored.Name}); tcErr != nil {
+					lastErr = tcErr.Error()
+				} else {
+					return &ChatResponse{
+						ID: firstNonEmpty(out.ID, "chatcmpl-gateway"), Object: "chat.completion", Created: time.Now().Unix(), Model: firstNonEmpty(out.Model, req.Model),
+						Choices: []ResponseChoice{{Index: 0, Message: ResponseMessage{Role: "assistant", ToolCalls: []ToolCall{toOpenAIToolCall("call_1", restored)}}, FinishReason: "tool_calls"}},
+						Usage:   out.Usage,
+					}, "valid", nil
+				}
+			} else {
+				lastErr = err.Error()
 			}
-			lastErr = err.Error()
 		}
 		if attempt == g.RepairAttempts {
 			break
 		}
 		messages = append(messages,
 			Message{Role: "assistant", Content: choice.Message.Content},
-			Message{Role: "user", Content: repairText(StrategyAdaptedText, lastErr, ad.ToolHints())},
+			Message{Role: "user", Content: repairText(StrategyAdaptedText, lastErr, ad.ToolHints(), tc)},
 		)
 	}
 	return nil, "", fmt.Errorf("adapted output failed validation after repair: %s", lastErr)
@@ -710,13 +760,36 @@ func withSystemPrompt(messages []Message, protocol string) []Message {
 	return out
 }
 
-func repairText(strategy Strategy, reason, hints string) string {
+func repairText(strategy Strategy, reason, hints string, tc toolChoice) string {
 	format := "Return one corrected TOOL_CALL JSON line using only the provided tools and arguments, or answer normally if no tool is needed."
 	switch strategy {
 	case StrategyConstrainedJSON:
 		format = "Return only one corrected JSON object: {\"name\":\"...\",\"arguments\":{...}} or {\"answer\":\"...\"}."
 	case StrategyNative:
 		format = "Use the provided native tool interface to call one valid tool, or answer directly if no tool is needed."
+	}
+	switch tc.mode {
+	case "required":
+		switch strategy {
+		case StrategyConstrainedJSON:
+			format = "Return only one corrected JSON tool call object {\"name\":\"...\",\"arguments\":{...}}; a tool call is required."
+		default:
+			format = "You must call one valid tool using only the provided tools and arguments; do not answer directly."
+		}
+	case "function":
+		switch strategy {
+		case StrategyConstrainedJSON:
+			format = fmt.Sprintf("Return only one corrected JSON tool call object {\"name\":%q,\"arguments\":{...}}; a tool call is required.", tc.name)
+		default:
+			format = fmt.Sprintf("You must call the provided tool %q using valid arguments; do not answer directly.", tc.name)
+		}
+	case "none":
+		switch strategy {
+		case StrategyConstrainedJSON:
+			format = "Return only a JSON answer object {\"answer\":\"...\"}; do not call any tool."
+		default:
+			format = "Answer directly without calling any tool."
+		}
 	}
 	msg := "Your previous response was not accepted: " + reason + ". Fix it. " + format
 	if hints != "" {
