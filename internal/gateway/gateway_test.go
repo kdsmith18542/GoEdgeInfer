@@ -1,0 +1,263 @@
+package gateway
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+)
+
+const testTools = `[{"type":"function","function":{"name":"convertCurrency","description":"Convert money","parameters":{"type":"object","properties":{"amount":{"type":"number"},"fromCurrency":{"type":"string"},"toCurrency":{"type":"string"}},"required":["amount","fromCurrency","toCurrency"],"additionalProperties":false}}}]`
+
+func testUpstreamResp(content string, toolCalls ...map[string]any) map[string]any {
+	msg := map[string]any{"role": "assistant", "content": content}
+	if len(toolCalls) > 0 {
+		msg["tool_calls"] = toolCalls
+	}
+	return map[string]any{
+		"id":    "chatcmpl-up",
+		"model": "up-model",
+		"choices": []map[string]any{{
+			"index":         0,
+			"message":       msg,
+			"finish_reason": map[bool]string{true: "tool_calls", false: "stop"}[len(toolCalls) > 0],
+		}},
+	}
+}
+
+func nativeCall(args string) map[string]any {
+	return map[string]any{
+		"id":   "call_1",
+		"type": "function",
+		"function": map[string]any{
+			"name":      "convertCurrency",
+			"arguments": args,
+		},
+	}
+}
+
+func postChat(t *testing.T, h http.Handler, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rr := httptest.NewRecorder()
+	h.ServeHTTP(rr, req)
+	return rr
+}
+
+func TestSelectStrategy(t *testing.T) {
+	cases := map[string]Strategy{
+		"Qwen3.5-0.8B":          StrategyNative,
+		"LFM3-1.7B":             StrategyNative,
+		"gemma-4-E2B-it":        StrategyNative,
+		"granite-4.2-3b":        StrategyNative,
+		"SmolLM2-135M-Instruct": StrategyConstrainedJSON,
+		"unknown-local-model":   StrategyNative,
+		"":                      StrategyNative,
+	}
+	for model, want := range cases {
+		if got := SelectStrategy(model); got != want {
+			t.Errorf("SelectStrategy(%q)=%q want %q", model, got, want)
+		}
+	}
+}
+
+func TestNewGatewayInvalidStrategy(t *testing.T) {
+	if _, err := NewGateway("http://127.0.0.1:1", "", "bogus", 0); err == nil {
+		t.Fatal("expected invalid strategy error")
+	}
+}
+
+func TestNativeValidToolCall(t *testing.T) {
+	var gotReq ChatRequest
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &gotReq)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("", nativeCall(`{"amount":5,"fromCurrency":"USD","toCurrency":"EUR"}`)))
+	}))
+	defer up.Close()
+	gw, err := NewGateway(up.URL, "", "native", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Convert 5 USD to EUR"}],"tools":` + testTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Strategy") != "native" {
+		t.Fatalf("missing strategy header")
+	}
+	if len(gotReq.Tools) == 0 {
+		t.Fatalf("upstream did not receive tools")
+	}
+	var resp ChatResponse
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Choices) != 1 || len(resp.Choices[0].Message.ToolCalls) != 1 {
+		t.Fatalf("unexpected response: %s", rr.Body.String())
+	}
+	tc := resp.Choices[0].Message.ToolCalls[0]
+	if tc.Function.Name != "convertCurrency" || resp.Choices[0].FinishReason != "tool_calls" {
+		t.Fatalf("unexpected tool call: %+v finish=%s", tc, resp.Choices[0].FinishReason)
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil || args["toCurrency"] != "EUR" {
+		t.Fatalf("bad arguments: %s err=%v", tc.Function.Arguments, err)
+	}
+}
+
+func TestNativeRepairsInvalidCall(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	var seen []ChatRequest
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req ChatRequest
+		_ = json.Unmarshal(body, &req)
+		mu.Lock()
+		calls++
+		seen = append(seen, req)
+		n := calls
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		if n == 1 {
+			// missing required toCurrency
+			_ = json.NewEncoder(w).Encode(testUpstreamResp("", nativeCall(`{"amount":5,"fromCurrency":"USD"}`)))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("", nativeCall(`{"amount":5,"fromCurrency":"USD","toCurrency":"EUR"}`)))
+	}))
+	defer up.Close()
+	gw, err := NewGateway(up.URL, "", "auto", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Convert 5 USD to EUR"}],"tools":` + testTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if calls != 2 {
+		t.Fatalf("expected 2 upstream calls, got %d", calls)
+	}
+	if len(seen[1].Messages) < 3 || !strings.Contains(seen[1].Messages[len(seen[1].Messages)-1].Content.(string), "missing required") {
+		t.Fatalf("repair prompt missing validation error: %+v", seen[1].Messages)
+	}
+}
+
+func TestNativeInvalidNoRepairReturns422(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(testUpstreamResp("", nativeCall(`{"amount":5}`)))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	body := `{"model":"qwen3.5-0.8b","messages":[{"role":"user","content":"Convert"}],"tools":` + testTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("expected 422, got %d body=%s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestConstrainedJSONToolAndAnswer(t *testing.T) {
+	var gotReq ChatRequest
+	mode := "tool"
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(body, &gotReq)
+		w.Header().Set("Content-Type", "application/json")
+		if mode == "tool" {
+			_ = json.NewEncoder(w).Encode(testUpstreamResp(`{"name":"convert_currency","arguments":{"amount":5,"from_currency":"USD","to_currency":"EUR"}}`))
+		} else {
+			_ = json.NewEncoder(w).Encode(testUpstreamResp(`{"answer":"No tool needed."}`))
+		}
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "auto", 0)
+	body := `{"model":"SmolLM2-135M-Instruct","messages":[{"role":"user","content":"Convert 5 USD to EUR"}],"tools":` + testTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	if rr.Header().Get("X-GoEdgeInfer-Strategy") != "constrained_json" {
+		t.Fatalf("wrong strategy header")
+	}
+	if gotReq.ResponseFormat == nil || len(gotReq.Tools) != 0 {
+		t.Fatalf("constrained request should set response_format and omit tools: %+v", gotReq)
+	}
+	var resp ChatResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if len(resp.Choices[0].Message.ToolCalls) != 1 {
+		t.Fatalf("expected tool call: %s", rr.Body.String())
+	}
+	tc := resp.Choices[0].Message.ToolCalls[0]
+	if tc.Function.Name != "convertCurrency" || !strings.Contains(tc.Function.Arguments, `"toCurrency":"EUR"`) {
+		t.Fatalf("adapted names not restored: %+v %s", tc, tc.Function.Arguments)
+	}
+
+	mode = "answer"
+	rr = postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("answer status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if resp.Choices[0].Message.Content != "No tool needed." || resp.Choices[0].FinishReason != "stop" {
+		t.Fatalf("unexpected answer response: %s", rr.Body.String())
+	}
+}
+
+func TestAdaptedTextTool(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(testUpstreamResp(`TOOL_CALL {"name":"convert_currency","arguments":{"amount":5,"from_currency":"USD","to_currency":"EUR"}}`))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "adapted_text", 0)
+	body := `{"model":"local","messages":[{"role":"user","content":"Convert 5 USD to EUR"}],"tools":` + testTools + `}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status=%d body=%s", rr.Code, rr.Body.String())
+	}
+	var resp ChatResponse
+	_ = json.Unmarshal(rr.Body.Bytes(), &resp)
+	if len(resp.Choices[0].Message.ToolCalls) != 1 || resp.Choices[0].Message.ToolCalls[0].Function.Name != "convertCurrency" {
+		t.Fatalf("unexpected response: %s", rr.Body.String())
+	}
+}
+
+func TestStreamingRejected(t *testing.T) {
+	gw, _ := NewGateway("http://127.0.0.1:1", "", "native", 0)
+	body := `{"model":"qwen3.5","messages":[{"role":"user","content":"hi"}],"tools":` + testTools + `,"stream":true}`
+	rr := postChat(t, gw.Handler(), body)
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestNoToolsRawProxy(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"id":"up","choices":[]}`))
+	}))
+	defer up.Close()
+	gw, _ := NewGateway(up.URL, "", "native", 0)
+	rr := postChat(t, gw.Handler(), `{"model":"qwen3.5","messages":[{"role":"user","content":"hi"}]}`)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"id":"up"`) {
+		t.Fatalf("raw proxy failed: %d %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestHealthz(t *testing.T) {
+	gw, _ := NewGateway("http://127.0.0.1:1", "", "native", 0)
+	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	rr := httptest.NewRecorder()
+	gw.Handler().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), "ok") {
+		t.Fatalf("healthz failed: %d %s", rr.Code, rr.Body.String())
+	}
+}
