@@ -80,6 +80,7 @@ mkdir -p "$out" "$work/cwd" "$work/out"
 cat > "$work/mock_server.py" <<'PY'
 import json
 import sys
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 port_file, log_file = sys.argv[1], sys.argv[2]
@@ -185,20 +186,33 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, text_response("mock answer"))
 
 
-server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+class LocalServer(ThreadingHTTPServer):
+    # HTTPServer.server_bind() calls socket.getfqdn() on the bind address.
+    # Reverse DNS for 127.0.0.1 can stall for many seconds on macOS runners, so
+    # bind directly and write the port as soon as the socket is listening.
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name = self.server_address[0]
+        self.server_port = self.server_address[1]
+
+
+server = LocalServer(("127.0.0.1", 0), Handler)
 with open(port_file, "w", encoding="utf-8") as f:
     f.write(str(server.server_address[1]))
 server.serve_forever()
 PY
 
-python3 "$work/mock_server.py" "$work/mock.port" "$work/mock.requests.json" &
+python3 "$work/mock_server.py" "$work/mock.port" "$work/mock.requests.json" \
+  > "$work/out/mock.log" 2>&1 &
 mock_pid=$!
-for _ in $(seq 1 100); do
+i=0
+while [ "$i" -lt 300 ]; do
   [ -s "$work/mock.port" ] && break
-  kill -0 "$mock_pid" 2>/dev/null || fail "mock upstream exited during startup"
+  kill -0 "$mock_pid" 2>/dev/null || fail "mock upstream exited during startup: $(cat "$work/out/mock.log")"
   sleep 0.05
+  i=$((i + 1))
 done
-[ -s "$work/mock.port" ] || fail "mock upstream did not write its port"
+[ -s "$work/mock.port" ] || fail "mock upstream did not write its port: $(cat "$work/out/mock.log")"
 mock_port=$(cat "$work/mock.port")
 upstream="http://127.0.0.1:$mock_port"
 
@@ -215,7 +229,8 @@ PY
   --model qwen3.5-0.8b --execute-tools --builtin-tools echo --max-tool-rounds 2 \
   > "$work/out/edgegateway.log" 2>&1 &
 gateway_pid=$!
-for _ in $(seq 1 100); do
+i=0
+while [ "$i" -lt 300 ]; do
   if python3 - "$gw_port" <<'PY' >/dev/null 2>&1
 import sys
 import urllib.request
@@ -227,6 +242,7 @@ PY
   fi
   kill -0 "$gateway_pid" 2>/dev/null || fail "edgegateway exited during startup: $(cat "$work/out/edgegateway.log")"
   sleep 0.05
+  i=$((i + 1))
 done
 python3 - "$gw_port" <<'PY' || fail "edgegateway did not become healthy"
 import sys
