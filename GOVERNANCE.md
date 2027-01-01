@@ -37,8 +37,9 @@ orchestration, and releasing GPUs/4 GB footprints as defaults.
 
 - Issues and pull requests are welcome. Report suspected vulnerabilities
   privately as described in `SECURITY.md`, not in public issues/PRs.
-- PRs should keep `gofmt`, `go vet ./...`, `go test -race ./...`, and
-  `golangci-lint` green; add tests and docs when behavior changes.
+- PRs should keep `gofmt`, `go vet ./...`, and `go test -race ./...` green
+  (plus `golangci-lint` locally where available); add tests and docs when
+  behavior changes.
 - Contributions must stay within the FOSS scope above and must not add
   billing/metering/platform-ecosystem code.
 - Do not commit secrets, private keys, model weights, or benchmark artifacts
@@ -61,11 +62,12 @@ orchestration, and releasing GPUs/4 GB footprints as defaults.
 ## Security and dependency governance
 
 - Vulnerability reports use GitHub private advisories; see `SECURITY.md`.
-- CI runs `gofmt`, `go vet`, `go test -race`, `golangci-lint`, pinned
-  `govulncheck v1.11.0`, gitleaks (working tree + history), private-key checks,
-  and CodeQL (push/PR plus weekly). Dependabot alerts and automated dependency
-  updates are enabled; alerts are reviewed and resolved via dependency bumps
-  (0 open alerts as of 2026-12-31).
+- CI runs `gofmt`, `go vet`, `go test` (race on non-Windows), pinned
+  `govulncheck v1.11.0`, private-key checks, a real-binary conformance gate
+  and cross-platform package verification; `security.yml` runs gitleaks
+  (working tree + history) and `codeql.yml` runs CodeQL (push/PR plus weekly).
+  Dependabot alerts and automated dependency updates are enabled; alerts are
+  reviewed and resolved via dependency bumps (0 open alerts as of 2026-12-31).
 - Runtime secrets and signing private keys must come from environment variables
   or a vault, never the repository. `configs/config.yaml` contains development
   placeholders only.

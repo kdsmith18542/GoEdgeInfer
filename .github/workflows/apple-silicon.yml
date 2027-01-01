@@ -1,0 +1,92 @@
+name: apple-silicon
+
+# The pivot checks from ci.yml on an Apple silicon Mac, once a night.
+# As in DotProof's nightly workflow, this is separate because GitHub-hosted
+# Apple silicon runners are not reliably available for pull requests.
+# ONNX Runtime package tests stay Linux-only in CI; this job runs the pure-Go
+# schema, gateway, eval harness and CLI packages plus the conformance gate.
+on:
+  schedule:
+    - cron: "17 4 * * *" # 04:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goedgeinfer-apple-silicon
+  cancel-in-progress: true
+
+jobs:
+  apple-silicon:
+    name: Apple silicon
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install protoc and generate protobuf code
+        shell: bash
+        run: |
+          set -euo pipefail
+          protoc_version=21.12
+          arch=$(uname -m)
+          case "$arch" in
+            arm64) asset="protoc-${protoc_version}-osx-aarch_64.zip" ;;
+            x86_64) asset="protoc-${protoc_version}-osx-x86_64.zip" ;;
+            *) echo "::error::Unsupported macOS architecture $arch"; exit 1 ;;
+          esac
+          curl -sSfL "https://github.com/protocolbuffers/protobuf/releases/download/v${protoc_version}/${asset}" -o "$RUNNER_TEMP/protoc.zip"
+          mkdir -p "$RUNNER_TEMP/protoc"
+          unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.6
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+          export PATH="$RUNNER_TEMP/protoc/bin:$(go env GOPATH)/bin:$PATH"
+          protoc --version
+          go generate ./proto/
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test pivot packages with race detector
+        run: go test -race -timeout 10m ./internal/schema ./internal/gateway ./cmd/schemaeval ./cmd/edgegateway ./cmd/goedgeinferctl
+
+      - name: Build the pure-Go pivot tools
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          for tool in edgegateway schemaeval goedgeinferctl; do
+            CGO_ENABLED=0 go build -trimpath -o "bin/$tool" "./cmd/$tool"
+          done
+          bin/edgegateway -h >/dev/null
+          bin/schemaeval -h >/dev/null
+
+      - name: Conformance gate
+        env:
+          GOEDGEINFER_BIN_DIR: ${{ github.workspace }}/bin
+          GOEDGEINFER_GATE_PLATFORM: macos-arm64
+          GOEDGEINFER_GATE_OUT: ${{ github.workspace }}/artifacts/gate
+        run: bash scripts/ci-conformance.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: goedgeinfer-gate-macos-arm64
+          path: artifacts/gate
+          if-no-files-found: error
+          retention-days: 7
