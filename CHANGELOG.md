@@ -1,0 +1,23 @@
+# Changelog
+
+## Unreleased (initial public state)
+
+GoEdgeInfer is pre-1.0. There is no in-tree version source and no tagged
+release yet; CI archives of the pure-Go tools are named by the 12-character
+commit SHA.
+
+### Added
+
+- Schema adaptation, tool-call parsing and JSON Schema-subset validation (`internal/schema`).
+- `schemaeval` JSONL eval harness with raw, native-adapted, adapted, constrained and repair modes, p95 latency and optional `/proc` server RSS sampling.
+- Model-aware `edgegateway` OpenAI-compatible proxy with native/constrained strategies, validation and repair, SSE streaming, `tool_choice` enforcement, allowlisted built-in tool loop, approval-gated tools, `--max-tools` lexical selection, opt-in grounding verification and MCP JSON-RPC endpoint.
+- Cross-platform CI on Linux x64, Linux ARM64, macOS Intel and Windows, a real-binary conformance gate on Linux x64/ARM64/macOS, checksummed pure-Go tool archives for six targets, a nightly Apple silicon workflow and a manual release workflow.
+- Pre-pivot HTTP/gRPC server, ONNX Runtime/TFLite engines, middleware, metrics, worker isolation and `goedgeinferctl` remain in the tree.
+
+### Limitations in this state
+
+- Pivot tools are pure Go; the full ONNX Runtime server tests require cgo, generated protobuf code, ONNX Runtime and a generated test model, and run in CI only on Linux x64/ARM64.
+- Real-model llama-server evaluation numbers in `docs/benchmarks.md` come from local CPU runs, not CI. CI uses mock upstreams and fixtures.
+- The release archives include `edgegateway`, `schemaeval` and `goedgeinferctl` only; the ONNX server binary, TFLite cgo engine and CUDA Dockerfile are not packaged or verified in CI.
+- Grounding verification is heuristic and opt-in. Process isolation for model workers is not a full kernel sandbox. Eval accuracy does not guarantee model correctness.
+- Billing, metering, signed usage receipts, attestation, P2P/desktop, model kernels/llama.cpp bindings and GPU orchestration are explicit non-goals.

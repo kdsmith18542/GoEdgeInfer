@@ -1,0 +1,158 @@
+name: release
+
+# Manual GitHub release for the GoEdgeInfer pure-Go pivot tools. It publishes
+# exactly the package artifact that CI built and tested for the newest push to
+# master, so nothing is rebuilt here. Leave publish unticked to rehearse.
+#
+# GoEdgeInfer has no in-tree version source yet, so CI names the archives by
+# the 12-character commit SHA. The version input is the release tag to create
+# (v<version>) and must not already exist. If HEAD already has tags, one of
+# them must be v<version>.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release version tag to create (e.g. 0.1.0); archives are named by commit SHA
+        required: true
+        type: string
+      publish:
+        description: Create the tag and GitHub release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: goedgeinfer-release
+
+env:
+  VERSION: ${{ inputs.version }}
+
+jobs:
+  check:
+    name: check the release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.ci.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Find the CI run that tested this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != refs/heads/master ]; then
+            echo "::error::Releases are made from master, not $GITHUB_REF."
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]+)?$ ]]; then
+            echo "::error::$VERSION is not a version number."
+            exit 1
+          fi
+          tags=$(git tag --points-at HEAD)
+          if [ -n "$tags" ] && ! grep -qxF "v$VERSION" <<< "$tags"; then
+            echo "::error::HEAD is already tagged with '$tags', not v$VERSION. Bump or use the existing tag."
+            exit 1
+          fi
+          run=$(gh run list -R "$GITHUB_REPOSITORY" -w ci.yml -b master -e push -c "$GITHUB_SHA" -s success -L 1 --json databaseId --jq '.[].databaseId')
+          if [ -z "$run" ]; then
+            echo "::error::ci.yml hasn't passed on master for $GITHUB_SHA. Wait for it, or run it again."
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: goedgeinfer-packages
+          path: packages
+          run-id: ${{ steps.ci.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Check the packages, binaries, tag and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ steps.ci.outputs.run }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          ref=$(git rev-parse --short=12 HEAD)
+          test -f packages/SHA256SUMS || fail "The CI package artifact has no SHA256SUMS."
+          count=$(find packages -maxdepth 1 -name '*.tar.gz' | wc -l)
+          [ "$count" -eq 6 ] || fail "Expected 6 release archives, found $count."
+          (cd packages && sha256sum -c SHA256SUMS) || fail "Package checksums do not match."
+          for name in linux-amd64 linux-arm64 macos-amd64 macos-arm64 windows-amd64 windows-arm64; do
+            test -f "packages/goedgeinfer-tools_${ref}_${name}.tar.gz" ||
+              fail "Missing archive for $name at commit ref $ref."
+          done
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          tar -C "$tmp" -xzf "packages/goedgeinfer-tools_${ref}_linux-amd64.tar.gz"
+          "$tmp/edgegateway" -h >/dev/null || fail "Packaged edgegateway failed to start."
+          "$tmp/schemaeval" -h >/dev/null || fail "Packaged schemaeval failed to start."
+          "$tmp/goedgeinferctl" help > "$tmp/ctl.txt" 2>&1 || true
+          grep -qF "Usage: goedgeinferctl" "$tmp/ctl.txt" || fail "Packaged goedgeinferctl help output is wrong."
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$VERSION" --jq '.[].ref')
+          if grep -qxF "refs/tags/v$VERSION" <<< "$refs"; then
+            fail "The tag v$VERSION already exists."
+          fi
+          {
+            echo "## GoEdgeInfer $VERSION"
+            echo
+            echo "Built from commit $GITHUB_SHA and tested by [CI run $CI_RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CI_RUN)."
+            echo
+            echo "GoEdgeInfer has no in-tree version source yet; these pure-Go pivot tool archives are named by commit ref \`$ref\`. The ONNX/TFLite server binary and CUDA container image are not part of these archives."
+            echo
+            echo '```'
+            (cd packages && sha256sum goedgeinfer-tools_*.tar.gz)
+            echo '```'
+            echo
+            echo "Download the archive for your platform, verify it against \`SHA256SUMS\`, and run \`edgegateway -h\` or \`schemaeval -h\`."
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes.md
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub release
+    needs: check
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: goedgeinfer-packages
+          path: packages
+          run-id: ${{ needs.check.outputs.run }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
+
+      - name: Verify checksums and create the tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          (cd packages && sha256sum -c SHA256SUMS)
+          prerelease=()
+          if [[ "$VERSION" == *-* ]]; then prerelease=(--prerelease); fi
+          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "GoEdgeInfer $VERSION" --notes-file notes/notes.md "${prerelease[@]}" \
+            packages/goedgeinfer-tools_*.tar.gz packages/*.sha256 packages/SHA256SUMS

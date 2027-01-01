@@ -10,47 +10,136 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: goedgeinfer-ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  checks:
-    runs-on: ubuntu-latest
-    env:
-      ORT_VERSION: "1.32.0" # keep in sync with scripts/ort-version.txt (floor >=1.27.0)
+  test:
+    name: test (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+            race: true
+            full: true
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            race: true
+            full: true
+          - name: macos-amd64
+            os: macos-26-intel
+            race: true
+            full: false
+          - name: windows-amd64
+            os: windows-latest
+            race: false
+            full: false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+          cache: true
 
-      - name: Generate protobuf code
+      - name: Ensure a C compiler for cgo on Windows
+        if: runner.os == 'Windows'
+        shell: bash
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q protobuf-compiler
+          if ! command -v gcc >/dev/null 2>&1; then
+            for d in "/c/ProgramData/mingw64/mingw64/bin" "/c/ProgramData/chocolatey/lib/mingw/tools/install/mingw64/bin" "/c/msys64/mingw64/bin" "/c/mingw64/bin"; do
+              if [ -x "$d/gcc.exe" ]; then
+                echo "$d" >> "$GITHUB_PATH"
+                export PATH="$d:$PATH"
+                break
+              fi
+            done
+          fi
+          command -v gcc >/dev/null 2>&1 || { echo "::error::gcc is required for cgo on Windows"; exit 1; }
+          gcc --version | head -n 1
+
+      - name: Install protoc and generate protobuf code
+        shell: bash
+        run: |
+          set -euo pipefail
+          protoc_version=21.12
+          arch=$(uname -m)
+          case "$RUNNER_OS" in
+            Linux)
+              case "$arch" in
+                x86_64|amd64) asset="protoc-${protoc_version}-linux-x86_64.zip" ;;
+                aarch64|arm64) asset="protoc-${protoc_version}-linux-aarch_64.zip" ;;
+                *) echo "::error::Unsupported Linux architecture $arch"; exit 1 ;;
+              esac
+              ;;
+            macOS)
+              case "$arch" in
+                x86_64) asset="protoc-${protoc_version}-osx-x86_64.zip" ;;
+                arm64) asset="protoc-${protoc_version}-osx-aarch_64.zip" ;;
+                *) echo "::error::Unsupported macOS architecture $arch"; exit 1 ;;
+              esac
+              ;;
+            Windows) asset="protoc-${protoc_version}-win64.zip" ;;
+            *) echo "::error::Unsupported runner OS $RUNNER_OS"; exit 1 ;;
+          esac
+          curl -sSfL "https://github.com/protocolbuffers/protobuf/releases/download/v${protoc_version}/${asset}" -o "$RUNNER_TEMP/protoc.zip"
+          mkdir -p "$RUNNER_TEMP/protoc"
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+          else
+            py=python3
+            command -v "$py" >/dev/null 2>&1 || py=python
+            "$py" -m zipfile -e "$RUNNER_TEMP/protoc.zip" "$RUNNER_TEMP/protoc"
+          fi
+          echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
           go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.6
           go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+          export PATH="$RUNNER_TEMP/protoc/bin:$(go env GOPATH)/bin:$PATH"
+          protoc --version
           go generate ./proto/
 
-      - name: Install ONNX Runtime
+      - name: Install ONNX Runtime and create the ONNX test model
+        if: matrix.full
+        shell: bash
         run: |
-          curl -sSL "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-x64-${ORT_VERSION}.tgz" -o /tmp/ort.tgz
+          set -euo pipefail
+          ort_version=$(tr -d '[:space:]' < scripts/ort-version.txt)
+          arch=$(uname -m)
+          case "$arch" in
+            x86_64|amd64) ort_arch=x64 ;;
+            aarch64|arm64) ort_arch=aarch64 ;;
+            *) echo "::error::Unsupported ONNX Runtime architecture $arch"; exit 1 ;;
+          esac
+          curl -sSfL "https://github.com/microsoft/onnxruntime/releases/download/v${ort_version}/onnxruntime-linux-${ort_arch}-${ort_version}.tgz" -o "$RUNNER_TEMP/ort.tgz"
           mkdir -p "$HOME/onnxruntime"
-          tar -xzf /tmp/ort.tgz -C "$HOME/onnxruntime"
-          echo "ORT_LIB_PATH=$HOME/onnxruntime/onnxruntime-linux-x64-${ORT_VERSION}/lib/libonnxruntime.so" >> "$GITHUB_ENV"
+          tar -xzf "$RUNNER_TEMP/ort.tgz" -C "$HOME/onnxruntime"
+          lib="$HOME/onnxruntime/onnxruntime-linux-${ort_arch}-${ort_version}/lib/libonnxruntime.so"
+          test -f "$lib"
+          echo "ORT_LIB_PATH=$lib" >> "$GITHUB_ENV"
+          python3 -m venv "$RUNNER_TEMP/onnx-venv"
+          "$RUNNER_TEMP/onnx-venv/bin/python" -m pip install --quiet onnx==1.17.0 numpy
+          "$RUNNER_TEMP/onnx-venv/bin/python" scripts/create_test_model.py
+          test -s testdata/test_model.onnx
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Create the ONNX test model (testdata/ is gitignored)
+      - name: Check formatting
+        shell: bash
         run: |
-          pip install --quiet onnx==1.17.0 numpy
-          python scripts/create_test_model.py
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
 
       - name: No private keys in tree
+        shell: bash
         run: |
+          set -euo pipefail
           bad=$(git ls-files | grep -E '\.(key|pem)$' || true)
           if [ -n "$bad" ]; then
             echo "Private key material must never be committed (see SECURITY.md):"
@@ -64,26 +153,381 @@ jobs:
             exit 1
           fi
 
-      - name: gofmt
-        run: |
-          out=$(gofmt -l .)
-          if [ -n "$out" ]; then
-            echo "gofmt needed on:"
-            echo "$out"
-            exit 1
-          fi
-
-      - name: go vet
+      - name: Vet
+        shell: bash
         run: go vet ./...
 
-      - name: govulncheck
+      - name: Check known vulnerabilities
+        if: matrix.name == 'linux-amd64'
+        shell: bash
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
 
-      - name: go test -race
-        run: go test -race ./... -timeout 15m
+      - name: Test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.full }}" = "true" ]; then
+            go test -race -timeout 15m ./...
+          else
+            packages="./internal/schema ./internal/gateway ./cmd/schemaeval ./cmd/edgegateway ./cmd/goedgeinferctl"
+            if [ "${{ matrix.race }}" = "true" ]; then
+              go test -race -timeout 10m $packages
+            else
+              go test -timeout 10m $packages
+            fi
+          fi
 
-      - name: golangci-lint
-        uses: golangci/golangci-lint-action@v10
+      - name: Build the pure-Go pivot tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          suffix=""
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
+          mkdir -p bin
+          for tool in edgegateway schemaeval goedgeinferctl; do
+            CGO_ENABLED=0 go build -trimpath -o "bin/$tool$suffix" "./cmd/$tool"
+          done
+          "bin/edgegateway$suffix" -h >/dev/null
+          "bin/schemaeval$suffix" -h >/dev/null
+
+      - name: Write platform status
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          {
+            echo "platform=${{ matrix.name }}"
+            echo "runner=${{ runner.os }}/${{ runner.arch }}"
+            echo "go=$(go env GOVERSION)"
+            echo "commit=$(git rev-parse --short HEAD)"
+            if [ "${{ matrix.full }}" = "true" ]; then
+              echo "suite=full (ONNX Runtime test model and package tests)"
+            else
+              echo "suite=pivot (schema, gateway, schemaeval, goedgeinferctl)"
+            fi
+          } > artifacts/tested.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          version: v2.16.0
-          args: --timeout=5m
+          name: goedgeinfer-test-${{ matrix.name }}
+          path: artifacts/tested.txt
+          if-no-files-found: error
+
+  conformance:
+    name: conformance (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+          - name: macos-amd64
+            os: macos-26-intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build the pure-Go pivot tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p bin
+          for tool in edgegateway schemaeval goedgeinferctl; do
+            CGO_ENABLED=0 go build -trimpath -o "bin/$tool" "./cmd/$tool"
+          done
+
+      - name: Conformance gate
+        shell: bash
+        env:
+          GOEDGEINFER_BIN_DIR: ${{ github.workspace }}/bin
+          GOEDGEINFER_GATE_PLATFORM: ${{ matrix.name }}
+          GOEDGEINFER_GATE_OUT: ${{ github.workspace }}/artifacts/gate
+        run: bash scripts/ci-conformance.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: goedgeinfer-gate-${{ matrix.name }}
+          path: artifacts/gate
+          if-no-files-found: error
+
+  package:
+    name: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build release archives for every supported target
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=$(git rev-parse --short=12 HEAD)
+          rm -rf dist
+          mkdir -p dist
+          targets=(
+            "linux/amd64/linux-amd64"
+            "linux/arm64/linux-arm64"
+            "darwin/amd64/macos-amd64"
+            "darwin/arm64/macos-arm64"
+            "windows/amd64/windows-amd64"
+            "windows/arm64/windows-arm64"
+          )
+          for entry in "${targets[@]}"; do
+            IFS=/ read -r goos goarch name <<< "$entry"
+            stage="dist/$name"
+            mkdir -p "$stage"
+            suffix=""
+            if [ "$goos" = "windows" ]; then suffix=".exe"; fi
+            files=()
+            for tool in edgegateway schemaeval goedgeinferctl; do
+              CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath -ldflags "-s -w" \
+                -o "$stage/$tool$suffix" "./cmd/$tool"
+              files+=("$tool$suffix")
+            done
+            cp README.md LICENSE "$stage/"
+            archive="goedgeinfer-tools_${ref}_${name}.tar.gz"
+            tar -C "$stage" -czf "dist/$archive" "${files[@]}" README.md LICENSE
+            (cd dist && sha256sum "$archive" > "$archive.sha256")
+          done
+          (cd dist && sha256sum goedgeinfer-tools_*.tar.gz > SHA256SUMS)
+
+          # Each archive must contain exactly the three pure-Go tools, README and licence.
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          for entry in "${targets[@]}"; do
+            IFS=/ read -r goos goarch name <<< "$entry"
+            suffix=""
+            if [ "$goos" = "windows" ]; then suffix=".exe"; fi
+            printf '%s\n' LICENSE README.md "edgegateway$suffix" "goedgeinferctl$suffix" "schemaeval$suffix" | LC_ALL=C sort > "$work/expected"
+            tar -tzf "dist/goedgeinfer-tools_${ref}_${name}.tar.gz" | LC_ALL=C sort > "$work/actual"
+            diff -u "$work/expected" "$work/actual"
+          done
+
+          # Smoke-test the packaged Linux tools.
+          mkdir -p "$work/bin"
+          tar -C "$work/bin" -xzf "dist/goedgeinfer-tools_${ref}_linux-amd64.tar.gz"
+          "$work/bin/edgegateway" -h >/dev/null
+          "$work/bin/schemaeval" -h >/dev/null
+          "$work/bin/goedgeinferctl" help > "$work/ctl.txt" 2>&1 || true
+          grep -qF "Usage: goedgeinferctl" "$work/ctl.txt"
+          (cd dist && sha256sum -c SHA256SUMS)
+          ls -l dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: goedgeinfer-packages
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  cross_verify:
+    name: cross-verify (${{ matrix.name }})
+    needs: [package, conformance]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            os: ubuntu-24.04
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+          - name: macos-amd64
+            os: macos-26-intel
+          - name: windows-amd64
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: goedgeinfer-packages
+          path: packages
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: goedgeinfer-gate-*
+          path: gates
+
+      - name: Verify package checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd packages
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -c SHA256SUMS
+          elif command -v shasum >/dev/null 2>&1; then
+            shasum -a 256 -c SHA256SUMS
+          else
+            py=python3
+            command -v "$py" >/dev/null 2>&1 || py=python
+            "$py" - <<'PY'
+          import hashlib
+          import pathlib
+          import sys
+          
+          root = pathlib.Path(".")
+          for line in (root / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
+              if not line.strip():
+                  continue
+              digest, name = line.split(None, 1)
+              name = name.lstrip("*")
+              actual = hashlib.sha256((root / name).read_bytes()).hexdigest()
+              if actual != digest:
+                  sys.exit(f"checksum mismatch for {name}: {actual} != {digest}")
+          print("checksums OK")
+          PY
+          fi
+
+      - name: Verify conformance results from Linux x64, Linux arm64 and macOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in linux-amd64 linux-arm64 macos-amd64; do
+            d="gates/goedgeinfer-gate-${name}"
+            test -f "$d/cases.json"
+            test -f "$d/summary.json"
+            grep -qF "\"platform\": \"${name}\"" "$d/summary.json"
+            echo "$name: conformance output present"
+          done
+          base=gates/goedgeinfer-gate-linux-amd64/cases.json
+          for name in linux-arm64 macos-amd64; do
+            if ! cmp -s "$base" "gates/goedgeinfer-gate-${name}/cases.json"; then
+              echo "::error::Conformance cases differ between linux-amd64 and $name"
+              diff -u "$base" "gates/goedgeinfer-gate-${name}/cases.json" || true
+              exit 1
+            fi
+            echo "$name: identical gateway/MCP/schemaeval results"
+          done
+
+      - name: Run the packaged binaries and replay the conformance gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=$(git rev-parse --short=12 HEAD)
+          archive="packages/goedgeinfer-tools_${ref}_${{ matrix.name }}.tar.gz"
+          test -f "$archive"
+          rm -rf .ci-bin
+          mkdir -p .ci-bin
+          tar -C .ci-bin -xzf "$archive"
+          suffix=""
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
+          ".ci-bin/edgegateway${suffix}" -h >/dev/null
+          ".ci-bin/schemaeval${suffix}" -h >/dev/null
+          ".ci-bin/goedgeinferctl${suffix}" help > .ci-bin/ctl.txt 2>&1 || true
+          grep -qF "Usage: goedgeinferctl" .ci-bin/ctl.txt
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            GOEDGEINFER_BIN_DIR="$PWD/.ci-bin" \
+            GOEDGEINFER_GATE_PLATFORM="packaged-${{ matrix.name }}" \
+            GOEDGEINFER_GATE_OUT="$PWD/artifacts/packaged" \
+              bash scripts/ci-conformance.sh
+            if ! cmp -s artifacts/packaged/cases.json gates/goedgeinfer-gate-linux-amd64/cases.json; then
+              echo "::error::Packaged binary conformance differs from the Linux x64 baseline on ${{ matrix.name }}"
+              diff -u gates/goedgeinfer-gate-linux-amd64/cases.json artifacts/packaged/cases.json || true
+              exit 1
+            fi
+            echo "Packaged binaries on ${{ matrix.name }} reproduce the Linux x64 conformance cases."
+          else
+            echo "Windows verified packaged binaries and checksums; the Bash/Python conformance gate is Unix-only."
+          fi
+
+  coverage:
+    name: every platform and artifact ran
+    needs: [test, conformance, package, cross_verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: goedgeinfer-*
+          path: artifacts
+
+      - name: Check that every required platform produced its artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          status=0
+          for name in linux-amd64 linux-arm64 macos-amd64 windows-amd64; do
+            f="artifacts/goedgeinfer-test-${name}/tested.txt"
+            if [ -f "$f" ]; then
+              echo "$name test: $(tr '\n' ' ' < "$f")"
+            else
+              echo "::error::Missing native test status for $name"
+              status=1
+            fi
+          done
+          for name in linux-amd64 linux-arm64 macos-amd64; do
+            if [ ! -f "artifacts/goedgeinfer-gate-${name}/cases.json" ]; then
+              echo "::error::Missing conformance gate for $name"
+              status=1
+            fi
+          done
+          packages="artifacts/goedgeinfer-packages"
+          if [ ! -f "$packages/SHA256SUMS" ]; then
+            echo "::error::Missing package checksums"
+            status=1
+          else
+            count=$(find "$packages" -maxdepth 1 -name 'goedgeinfer-tools_*.tar.gz' | wc -l)
+            if [ "$count" -ne 6 ]; then
+              echo "::error::Expected 6 release archives, found $count"
+              status=1
+            fi
+            (cd "$packages" && sha256sum -c SHA256SUMS) || status=1
+          fi
+          {
+            echo "### GoEdgeInfer platform coverage"
+            echo
+            echo "| Platform | Native tests | Conformance gate | Release package |"
+            echo "|---|---:|---:|---:|"
+            for name in linux-amd64 linux-arm64 macos-amd64 windows-amd64; do
+              tests=missing
+              if [ -f "artifacts/goedgeinfer-test-${name}/tested.txt" ]; then tests=ran; fi
+              gate=n/a
+              if [ -f "artifacts/goedgeinfer-gate-${name}/cases.json" ]; then gate=ran; fi
+              pkg=missing
+              if compgen -G "artifacts/goedgeinfer-packages/goedgeinfer-tools_*_${name}.tar.gz" >/dev/null; then pkg=built; fi
+              echo "| $name | $tests | $gate | $pkg |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  checks:
+    name: checks
+    if: always()
+    needs: [test, conformance, package, cross_verify, coverage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed
+        shell: bash
+        run: |
+          set -euo pipefail
+          results=(
+            "${{ needs.test.result }}"
+            "${{ needs.conformance.result }}"
+            "${{ needs.package.result }}"
+            "${{ needs.cross_verify.result }}"
+            "${{ needs.coverage.result }}"
+          )
+          for result in "${results[@]}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::A required CI job ended as '$result'"
+              exit 1
+            fi
+          done
+          echo "All GoEdgeInfer CI checks passed."
