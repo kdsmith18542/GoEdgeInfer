@@ -63,10 +63,11 @@ orchestration, and releasing GPUs/4 GB footprints as defaults.
 
 - Vulnerability reports use GitHub private advisories; see `SECURITY.md`.
 - CI runs `gofmt`, `go vet`, `go test -race` on Linux x64, Linux ARM64 and
-  Windows x64 (pivot packages with race on macOS Intel), pinned
-  `govulncheck v1.11.0`, private-key checks, a real-binary conformance gate
-  and cross-platform package verification; `security.yml` runs gitleaks
-  (working tree + history) and `codeql.yml` runs CodeQL (push/PR plus weekly).
+  Windows x64 (pivot packages with race on macOS Intel; the full race suite
+  nightly on Apple silicon), pinned `govulncheck v1.11.0`, private-key checks,
+  a real-binary conformance gate on Linux x64/ARM64, macOS and Windows, and
+  cross-platform package verification; `security.yml` runs gitleaks (working
+  tree + history) and `codeql.yml` runs CodeQL (push/PR plus weekly).
   Dependabot alerts and automated dependency updates are enabled; alerts are
   reviewed and resolved via dependency bumps (0 open alerts as of 2026-12-31).
 - Runtime secrets and signing private keys must come from environment variables

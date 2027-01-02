@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Unix conformance gate for GoEdgeInfer's pure-Go pivot tools.
+# Cross-platform conformance gate for GoEdgeInfer's pure-Go pivot tools.
+# Runs on Linux, macOS and Windows (Git Bash).
 #
 # Drives the real edgegateway and schemaeval binaries against a deterministic
 # mock OpenAI-compatible upstream and records platform-independent results for
@@ -22,6 +23,15 @@
 set -euo pipefail
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+# Git Bash on Windows needs POSIX paths for file tests, commands and redirection.
+if command -v cygpath >/dev/null 2>&1; then
+  if [ -n "${GOEDGEINFER_BIN_DIR:-}" ]; then
+    GOEDGEINFER_BIN_DIR=$(cygpath -u "$GOEDGEINFER_BIN_DIR")
+  fi
+  if [ -n "${GOEDGEINFER_GATE_OUT:-}" ]; then
+    GOEDGEINFER_GATE_OUT=$(cygpath -u "$GOEDGEINFER_GATE_OUT")
+  fi
+fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/goedgeinfer-gate.XXXXXX")
 mock_pid=""
 gateway_pid=""
@@ -43,7 +53,11 @@ fail() {
   exit 1
 }
 
-command -v python3 >/dev/null 2>&1 || fail "required tool 'python3' is not on PATH"
+py=python3
+if ! command -v "$py" >/dev/null 2>&1; then
+  py=python
+fi
+command -v "$py" >/dev/null 2>&1 || fail "required tool 'python3' or 'python' is not on PATH"
 
 suffix=${GOEDGEINFER_GATE_EXE_SUFFIX:-}
 if [ -z "$suffix" ] && [ -f "${GOEDGEINFER_BIN_DIR:-}/edgegateway.exe" ]; then
@@ -202,7 +216,7 @@ with open(port_file, "w", encoding="utf-8") as f:
 server.serve_forever()
 PY
 
-python3 "$work/mock_server.py" "$work/mock.port" "$work/mock.requests.json" \
+"$py" "$work/mock_server.py" "$work/mock.port" "$work/mock.requests.json" \
   > "$work/out/mock.log" 2>&1 &
 mock_pid=$!
 i=0
@@ -216,7 +230,7 @@ done
 mock_port=$(cat "$work/mock.port")
 upstream="http://127.0.0.1:$mock_port"
 
-gw_port=$(python3 - <<'PY'
+gw_port=$("$py" - <<'PY'
 import socket
 s = socket.socket()
 s.bind(("127.0.0.1", 0))
@@ -231,7 +245,7 @@ PY
 gateway_pid=$!
 i=0
 while [ "$i" -lt 300 ]; do
-  if python3 - "$gw_port" <<'PY' >/dev/null 2>&1
+  if "$py" - "$gw_port" <<'PY' >/dev/null 2>&1
 import sys
 import urllib.request
 with urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/healthz", timeout=1) as r:
@@ -244,14 +258,14 @@ PY
   sleep 0.05
   i=$((i + 1))
 done
-python3 - "$gw_port" <<'PY' || fail "edgegateway did not become healthy"
+"$py" - "$gw_port" <<'PY' || fail "edgegateway did not become healthy"
 import sys
 import urllib.request
 with urllib.request.urlopen(f"http://127.0.0.1:{sys.argv[1]}/healthz", timeout=1) as r:
     sys.exit(0 if r.status == 200 else 1)
 PY
 
-python3 - "$gw_port" "$upstream" "$work/out/gateway.json" <<'PY'
+"$py" - "$gw_port" "$upstream" "$work/out/gateway.json" <<'PY'
 import json
 import sys
 import urllib.request
@@ -375,7 +389,7 @@ run_schemaeval raw raw-model raw 1 0
 run_schemaeval repair repair-model native-repair 2 0
 run_schemaeval reject bad-model raw 1 1
 
-python3 - "$work/out" "$out" "$platform" "$commit" <<'PY'
+"$py" - "$work/out" "$out" "$platform" "$commit" <<'PY'
 import json
 import pathlib
 import sys

@@ -1,11 +1,10 @@
 name: apple-silicon
 
-# The pivot checks from ci.yml on an Apple silicon Mac, once a night.
+# The full test suite from ci.yml on an Apple silicon Mac, once a night.
 # As in DotProof's nightly workflow, this is separate because GitHub-hosted
 # Apple silicon runners are not reliably available for pull requests.
-# ONNX Runtime package tests run in ci.yml on Linux x64/ARM64 and Windows x64;
-# this job runs the pure-Go schema, gateway, eval harness and CLI packages
-# plus the conformance gate.
+# Runs the full race suite with ONNX Runtime (osx-arm64) plus the pure-Go
+# pivot builds and the conformance gate.
 on:
   schedule:
     - cron: "17 4 * * *" # 04:17 UTC
@@ -31,6 +30,10 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
       - name: Install protoc and generate protobuf code
         shell: bash
         run: |
@@ -53,6 +56,22 @@ jobs:
           protoc --version
           go generate ./proto/
 
+      - name: Install ONNX Runtime and create the ONNX test model
+        shell: bash
+        run: |
+          set -euo pipefail
+          ort_version=$(tr -d '[:space:]' < scripts/ort-version.txt)
+          curl -sSfL "https://github.com/microsoft/onnxruntime/releases/download/v${ort_version}/onnxruntime-osx-arm64-${ort_version}.tgz" -o "$RUNNER_TEMP/ort.tgz"
+          mkdir -p "$HOME/onnxruntime"
+          tar -xzf "$RUNNER_TEMP/ort.tgz" -C "$HOME/onnxruntime"
+          lib="$HOME/onnxruntime/onnxruntime-osx-arm64-${ort_version}/lib/libonnxruntime.dylib"
+          test -f "$lib"
+          echo "ORT_LIB_PATH=$lib" >> "$GITHUB_ENV"
+          python -m venv "$RUNNER_TEMP/onnx-venv"
+          "$RUNNER_TEMP/onnx-venv/bin/python" -m pip install --quiet onnx==1.17.0 numpy
+          "$RUNNER_TEMP/onnx-venv/bin/python" scripts/create_test_model.py
+          test -s testdata/test_model.onnx
+
       - name: Check formatting
         run: |
           unformatted="$(gofmt -l .)"
@@ -65,8 +84,8 @@ jobs:
       - name: Vet
         run: go vet ./...
 
-      - name: Test pivot packages with race detector
-        run: go test -race -timeout 10m ./internal/schema ./internal/gateway ./cmd/schemaeval ./cmd/edgegateway ./cmd/goedgeinferctl
+      - name: Test with race detector
+        run: go test -race -timeout 15m ./...
 
       - name: Build the pure-Go pivot tools
         run: |

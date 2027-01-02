@@ -13,7 +13,7 @@
 | `internal/inference`, `internal/worker`, `internal/model` | ONNX Runtime/TFLite engines, worker pool, model registry and integrity checks |
 | `internal/` (other packages) | Config, middleware, persistence, processing, security |
 | `proto` | gRPC protobuf definition; `*.pb.go` is generated and not committed |
-| `scripts/` | Eval cases, catalog generator, ONNX test-model script and Unix conformance gate |
+| `scripts/` | Eval cases, catalog generator, ONNX test-model script and conformance gate |
 | `docs/` | Public documentation; `internal-docs/` is gitignored local notes |
 
 ## Building and testing
@@ -50,8 +50,9 @@ go test ./internal/schema ./internal/gateway ./cmd/schemaeval ./cmd/edgegateway 
 ```
 
 Full server tests need ONNX Runtime (version in `scripts/ort-version.txt`,
-currently 1.32.0; `ORT_LIB_PATH` points at `libonnxruntime.so` on Linux/macOS
-or `onnxruntime.dll` on Windows) and the test model:
+currently 1.32.0; `ORT_LIB_PATH` points at `libonnxruntime.so` on Linux,
+`libonnxruntime.dylib` on macOS or `onnxruntime.dll` on Windows) and the test
+model:
 
 ```sh
 python3 -m venv /tmp/onnx-venv
@@ -74,7 +75,8 @@ skipped.
 
 `scripts/ci-conformance.sh` drives the real `edgegateway` and `schemaeval`
 binaries against a deterministic mock OpenAI-compatible upstream (Python 3
-standard library only, no real model or network):
+standard library only, no real model or network). It runs on Linux, macOS and
+Windows (Git Bash, which normalizes Windows paths with `cygpath`):
 
 ```sh
 GOEDGEINFER_GATE_OUT=artifacts/ci-gate bash scripts/ci-conformance.sh
@@ -92,7 +94,8 @@ a temporary directory. It checks:
 
 Output goes to `artifacts/ci-gate` by default: `cases.json`, `summary.json`
 and `edgegateway.log`. The `cases.json` file is platform-independent and is
-compared across Linux x64, Linux ARM64 and macOS.
+compared across Linux x64, Linux ARM64, macOS Intel and Windows x64, and again
+for the packaged binaries replayed on each of those platforms.
 
 ## Continuous integration
 
@@ -101,14 +104,15 @@ compared across Linux x64, Linux ARM64 and macOS.
 | Job | What it checks |
 |---|---|
 | `test` | Generates protobuf code; `gofmt`, `go vet`, private-key checks; `govulncheck v1.11.0` on Linux x64; full race tests with ONNX Runtime and test model on Linux x64/ARM64 and Windows x64; pivot package tests on macOS Intel (race); builds and smoke-tests the pure-Go pivot tools; uploads platform status |
-| `conformance` | Builds the pure-Go tools and runs the real-binary conformance gate on Linux x64, Linux ARM64 and macOS; uploads `cases.json`/`summary.json` |
+| `conformance` | Builds the pure-Go tools and runs the real-binary conformance gate on Linux x64, Linux ARM64, macOS Intel and Windows x64; uploads `cases.json`/`summary.json` |
 | `package` | Cross-compiles the three pure-Go tools for Linux x64/ARM64, macOS x64/ARM64 and Windows x64/ARM64; checks archive contents, smoke-tests the packaged Linux tools and writes per-archive `.sha256` plus `SHA256SUMS` |
-| `cross_verify` | Verifies package checksums, requires identical conformance cases across the three gate platforms, runs the packaged binaries on Linux x64/ARM64, macOS Intel and Windows, and replays the conformance gate with the packaged binaries on Unix |
-| `coverage` | Requires every platform test status, all three conformance gates, all six release archives and checksum verification; writes a coverage table to the step summary |
+| `cross_verify` | Verifies package checksums, requires identical conformance cases across the four gate platforms, runs the packaged binaries on Linux x64/ARM64, macOS Intel and Windows, and replays the conformance gate with the packaged binaries on each of them |
+| `coverage` | Requires every platform test status, all four conformance gates, all six release archives and checksum verification; writes a coverage table to the step summary |
 | `checks` | Final required-check gate (matching the existing branch-protection name) that fails unless `test`, `conformance`, `package`, `cross_verify` and `coverage` all succeeded |
 
-`.github/workflows/apple-silicon.yml` runs the pivot checks, race tests,
-pure-Go builds and conformance gate on an Apple silicon Mac nightly.
+`.github/workflows/apple-silicon.yml` runs the full race test suite with ONNX
+Runtime (osx-arm64), the pure-Go builds and the conformance gate on an Apple
+silicon Mac nightly.
 `.github/workflows/security.yml` (gitleaks, private-key checks) and
 `.github/workflows/codeql.yml` remain separate. The CI and nightly workflows
 use the allowed Actions pinned to full commit SHAs; Dependabot keeps them
@@ -169,8 +173,9 @@ as a pre-release.
 ## Limitations
 
 - CI runs full ONNX Runtime package tests on Linux x64, Linux ARM64 and
-  Windows x64. macOS Intel runs the pure-Go pivot test set and packaging;
-  there is no ONNX Runtime x64 macOS asset in the pinned 1.32.0 release.
+  Windows x64, and nightly on Apple silicon (osx-arm64). macOS Intel runs the
+  pure-Go pivot test set and packaging; there is no ONNX Runtime x64 macOS
+  asset in the pinned 1.32.0 release.
 - Subprocess model-worker isolation is Unix-only: Windows returns an explicit
   unsupported error because the worker protocol relies on inherited file
   descriptors 3/4.
@@ -182,5 +187,6 @@ as a pre-release.
   covered by CI.
 - Platform CI runs are only as good as the runner architectures: Linux x64
   and ARM64, macOS Intel in PR CI, Apple silicon nightly, and Windows x64.
-  Windows ARM64 and macOS ARM64 are cross-compiled packages, not natively
-  tested in CI.
+  Windows ARM64 and macOS ARM64 are cross-compiled packages; the macOS ARM64
+  tools are built and gated from source nightly, but neither arm64 archive is
+  executed natively in CI.
