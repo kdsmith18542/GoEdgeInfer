@@ -20,6 +20,7 @@ commit SHA.
 ### Fixed
 
 - Legacy Windows compatibility: `CleanupLocalModelCache` now cleans absolute cache paths without producing `\C:\...`; the persistent-queue worker tests close Badger before temp-dir cleanup; subprocess model-worker isolation reports an explicit unsupported error on Windows; CI runs the full race test suite with ONNX Runtime on Windows x64 as well as Linux x64/ARM64.
+- Worker pool shutdown: workers now decrement the wait group (so `Shutdown` actually waits for in-flight tasks up to 5s instead of always logging a spurious timeout), `Shutdown` is idempotent and safe alongside `Submit`, queued tasks that never start receive `context.Canceled` instead of leaving callers blocked, and `Submit` after shutdown fails immediately.
 
 ### Limitations in this state
 
