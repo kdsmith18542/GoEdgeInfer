@@ -11,6 +11,8 @@ commit SHA.
 - Schema adaptation, tool-call parsing and JSON Schema-subset validation (`internal/schema`).
 - `schemaeval` JSONL eval harness with raw, native-adapted, adapted, constrained and repair modes, p95 latency and optional `/proc` server RSS sampling.
 - Model-aware `edgegateway` OpenAI-compatible proxy with native/constrained strategies, validation and repair, SSE streaming, `tool_choice` enforcement, allowlisted built-in tool loop, approval-gated tools, `--max-tools` lexical selection, opt-in grounding verification and MCP JSON-RPC endpoint.
+- Opt-in `edgegateway --recover-missed-calls`: checks native replies without a tool call when `tool_choice` is auto and retries once with the selected tool. Its effect on real models has not been measured.
+- `schemaeval --baseline` comparison of two runs, and 18 restraint cases in which no tool should be called.
 - Cross-platform CI on Linux x64, Linux ARM64, macOS Intel and Windows, a real-binary conformance gate on Linux x64/ARM64/macOS, checksummed pure-Go tool archives for six targets, a nightly Apple silicon workflow and a manual release workflow.
 - Pre-pivot HTTP/gRPC server, ONNX Runtime/TFLite engines, middleware, metrics, worker isolation and `goedgeinferctl` remain in the tree.
 

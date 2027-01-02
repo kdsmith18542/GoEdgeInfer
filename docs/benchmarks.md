@@ -131,6 +131,36 @@ go run ./cmd/schemaeval \
   --server-pid <llama-server PID> --json-out catalog104.json
 ```
 
+### Missed-call recovery comparison
+
+`edgegateway --recover-missed-calls` (see `docs/gateway.md`) has no real-model
+results yet. With llama-server running as in step 1, this compares it with the
+default behavior:
+
+```bash
+go build -o /tmp/edgegateway ./cmd/edgegateway
+go build -o /tmp/schemaeval ./cmd/schemaeval
+/tmp/edgegateway --listen 127.0.0.1:18091 --upstream http://127.0.0.1:18082 --model qwen3.5-0.8b &
+/tmp/edgegateway --listen 127.0.0.1:18092 --upstream http://127.0.0.1:18082 --model qwen3.5-0.8b --recover-missed-calls &
+
+for set in schema_eval_cases schema_eval_cases_restraint schema_eval_cases_followup; do
+  /tmp/schemaeval --server http://127.0.0.1:18091 --model qwen3.5-0.8b --mode raw \
+    --cases scripts/$set.jsonl --json-out /tmp/$set.before.json
+  /tmp/schemaeval --server http://127.0.0.1:18092 --model qwen3.5-0.8b --mode raw \
+    --cases scripts/$set.jsonl --baseline /tmp/$set.before.json --json-out /tmp/$set.after.json
+done
+```
+
+Each second run ends with a comparison: cases fixed and broken, missed calls
+before and after, wrong extra calls, and latency. `added by checks` is measured
+inside the gateway and is the better latency figure, because the second run can
+benefit from prompts cached by the first.
+
+`scripts/schema_eval_cases_restraint.jsonl` has 18 cases in which no tool should
+be called: finished or postponed actions, negated requests, missing required
+information, drafts, and general questions. Most no-call cases in the 50-case
+set tell the model not to use a tool, so they say little about unwanted calls.
+
 ## Limitations
 
 - Single host, 2 CPU threads, uncontrolled ambient/background load; p95 values
@@ -140,8 +170,9 @@ go run ./cmd/schemaeval \
   CPU/latency microbenchmark is reported. No TTFT or token/sec measurement is
   included in the 50-case tables.
 - Qwen 0.8B's main failure mode is tool restraint/no-call (3 of 50 cases);
-  `tool_choice: "required"` is client-signaled, and automatic repair without
-  that signal remains future work.
+  `tool_choice: "required"` is client-signaled. Opt-in recovery without that
+  signal (`--recover-missed-calls`) is implemented but not yet measured on a
+  real model.
 - Grounding checks are token/numeric/phrase grounding (plus opt-in explicit
   `GroundedResult` facts), not semantic entailment; no large semantic-grounding
   eval exists yet.

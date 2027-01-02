@@ -101,6 +101,10 @@ type caseResult struct {
 	Attempts     int    `json:"attempts,omitempty"`
 	ResponseText string `json:"response_text,omitempty"`
 	FinishReason string `json:"finish_reason,omitempty"`
+	// MissedCallCheck and MissedCallMS are the edgegateway missed-call check
+	// outcome and duration, when the server reports them.
+	MissedCallCheck string `json:"missed_call_check,omitempty"`
+	MissedCallMS    int64  `json:"missed_call_ms,omitempty"`
 }
 
 type modeInfo struct {
@@ -144,6 +148,7 @@ func main() {
 	limit := flag.Int("limit", 0, "max cases (0 = all)")
 	serverPID := flag.Int("server-pid", 0, "llama-server PID for /proc memory sampling (0 = off)")
 	jsonOut := flag.String("json-out", "", "write summary JSON to this path")
+	baselinePath := flag.String("baseline", "", "compare with an earlier --json-out file from the same cases, mode, and model")
 	verbose := flag.Bool("verbose", false, "include response text in results")
 	flag.Parse()
 
@@ -162,6 +167,13 @@ func main() {
 	}
 	if *limit > 0 && *limit < len(cases) {
 		cases = cases[:*limit]
+	}
+	var baseline evalSummary
+	if *baselinePath != "" {
+		if baseline, err = loadSummary(*baselinePath); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	client := &http.Client{Timeout: *timeout}
 	startRSS, startHWM, _ := readProcMemoryMB(*serverPID)
@@ -230,6 +242,15 @@ func main() {
 	}
 	fmt.Printf("\n%s result: %d/%d passed (%.1f%%), parse_errors=%d validate_errors=%d p95=%dms\n",
 		*mode, passed, len(results), 100*float64(passed)/float64(max(1, len(results))), parseErrors, validateErrors, p95)
+	if *baselinePath != "" {
+		cmp, err := compareSummaries(baseline, evalSummary{Mode: *mode, Model: *model, P95: p95, Results: results})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cannot compare with baseline:", err)
+			os.Exit(2)
+		}
+		cmp.print(os.Stdout)
+		summary["comparison"] = cmp
+	}
 	b, _ := json.MarshalIndent(summary, "", "  ")
 	if *jsonOut != "" {
 		if err := os.WriteFile(*jsonOut, append(b, '\n'), 0o644); err != nil {
@@ -319,10 +340,15 @@ func runCase(client *http.Client, server, model, mode string, mi modeInfo, maxTo
 		req.Messages = append([]chatMessage(nil), messages...)
 		start := time.Now()
 		var resp chatResponse
-		err := postJSON(client, strings.TrimRight(server, "/")+"/v1/chat/completions", req, &resp)
+		header, err := postJSON(client, strings.TrimRight(server, "/")+"/v1/chat/completions", req, &resp)
 		elapsed := time.Since(start).Milliseconds()
 		totalMS += elapsed
 		res.Attempts = attempt
+		if outcome := header.Get("X-GoEdgeInfer-Missed-Call-Check"); outcome != "" {
+			ms, _ := strconv.ParseInt(header.Get("X-GoEdgeInfer-Missed-Call-Ms"), 10, 64)
+			res.MissedCallCheck = outcome
+			res.MissedCallMS += ms
+		}
 		if err != nil {
 			res.LatencyMS = totalMS
 			return res, err
@@ -537,29 +563,29 @@ func toOpenAITools(tools []schema.Tool) []map[string]any {
 	return out
 }
 
-func postJSON(client *http.Client, url string, in, out any) error {
+func postJSON(client *http.Client, url string, in, out any) (http.Header, error) {
 	body, err := json.Marshal(in)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+		return resp.Header, fmt.Errorf("HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
 	}
-	return json.Unmarshal(raw, out)
+	return resp.Header, json.Unmarshal(raw, out)
 }
 
 func valuesEqual(a, b any) bool {

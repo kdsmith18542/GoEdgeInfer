@@ -101,12 +101,51 @@ Real smoke: the `update_order_items` case missed the tool call in raw eval;
 with `tool_choice: "required"` llama-server called `updateOrder` with exact
 line-item arguments and the gateway validated it (repair-attempts 0 and 1).
 
+### Missed-call recovery (opt-in)
+
+With `tool_choice` omitted or `"auto"`, a reply without a tool call is normally
+returned as is. `--recover-missed-calls` / `Gateway.RecoverMissedCalls` checks
+such replies before returning them:
+
+1. A second request asks the model to select one of the offered tools or
+   `none`. Its output is constrained to those values with a JSON schema, and
+   the tools are described in the prompt because llama-server rejects `tools`
+   combined with `response_format`.
+2. If a tool is selected, the original request is sent once more with only that
+   tool and `tool_choice: "required"`. A call that passes schema validation
+   replaces the first reply.
+
+In every other case, including upstream errors and invalid arguments, the
+client receives the first reply unchanged.
+
+- **When it runs:** `native` strategy, `tool_choice` auto, and a last message
+  from the user that contains text. Replies that follow a tool result are not
+  checked, whether the tool ran in the client or in the gateway.
+- **Cost:** one extra upstream request for each reply without a call, and two
+  when a tool is selected. Ordinary answers pay for the first request, so
+  workloads that mix chat and tools become slower.
+- **Risk:** a wrong selection replaces a good answer with an unwanted tool
+  call. With `--execute-tools` that call is executed like any other, so list
+  tools with side effects in `--approval-tools`.
+- **Interaction with other options:** the check considers the tools left by
+  `--max-tools`; approval and streaming behave as for any other call. The retry
+  uses the client's `max_tokens`, or 1024 when none is set.
+- **Reasoning models:** disable reasoning in llama-server (`-rea off`).
+  The check allows 96 output tokens, and reasoning can use them up.
+
+The effect on real models has not been measured. `docs/benchmarks.md` describes
+how to compare runs with and without the option.
+
 Response headers:
 - `X-GoEdgeInfer-Strategy`: `native`, `constrained_json`, or `adapted_text`
 - `X-GoEdgeInfer-Validation`: `valid` (or error response status 422)
 - `X-GoEdgeInfer-Tool-Rounds`: server-side executed tool rounds count (when > 0)
 - `X-GoEdgeInfer-Approval-Required`: comma-separated tool names requiring
   human approval (tool calls are returned untouched for approval).
+- `X-GoEdgeInfer-Missed-Call-Check`: `not_needed`, `recovered`, `unrecovered`
+  (a tool was selected but the retry gave no valid call) or `error` (the check
+  failed). Absent when no check ran.
+- `X-GoEdgeInfer-Missed-Call-Ms`: time spent on the check and retry.
 - `X-GoEdgeInfer-Grounding`: `verified` or `repaired` when
   `--verify-grounding` checked the final answer (absent when disabled or when
   no server-side tool result fed the answer).

@@ -141,9 +141,11 @@
 - Broaden eval evidence further (semantic grounding checks); 50-case runs for
   Qwen/LFM3/Smol, 104/304-tool catalog smokes (all 5/5 via gateway
   `--max-tools 8`), and near-name adversarial selection tests now exist.
-- Improve automatic repair strategy beyond client-signaled `tool_choice`;
-  prior validate/repair loop did not materially help no-call misses when the
-  caller leaves tool_choice=auto.
+- Measure missed-call recovery on real models. `--recover-missed-calls` adds an
+  opt-in check and retry for replies without a tool call when the caller leaves
+  tool_choice=auto; the earlier validate/repair loop did not help these misses.
+  Keep it only if it fixes misses without adding unwanted calls, at an
+  acceptable latency (comparison commands in `docs/benchmarks.md`).
 - True token-incremental streaming for tool-mode final answers (current
   tool-mode SSE is buffered after validation for repair/tool-loop integrity).
 - Schema compaction/retrieval only if proven on larger catalogs or non-native

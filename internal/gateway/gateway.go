@@ -108,6 +108,10 @@ type Gateway struct {
 	// MaxTools > 0 selects at most that many tools lexically relevant to the
 	// last user message before calling upstream (for large tool catalogs).
 	MaxTools int
+	// RecoverMissedCalls checks native replies that contain no tool call while
+	// tool_choice is auto, and retries with a required tool when the check
+	// selects one. It adds one or two upstream requests per checked reply.
+	RecoverMissedCalls bool
 	// VerifyGrounding checks that final answers contain salient facts from
 	// executed tool results. Missing facts trigger up to GroundingRetries
 	// correction passes; if still missing, the request fails with 422.
@@ -259,6 +263,9 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	recoveryStart := time.Now()
+	resp, missedCall := g.recoverMissedCall(r.Context(), req, tools, strategy, resp)
+	recoveryMS := elapsedMS(recoveryStart)
 	rounds, approvals, grounding, err := g.runToolLoop(r.Context(), &req, tools, ad, strategy, &resp)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, err.Error())
@@ -270,6 +277,10 @@ func (g *Gateway) handleChat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-GoEdgeInfer-Strategy", string(strategy))
 	if callMeta != "" {
 		w.Header().Set("X-GoEdgeInfer-Validation", callMeta)
+	}
+	if missedCall != "" {
+		w.Header().Set("X-GoEdgeInfer-Missed-Call-Check", missedCall)
+		w.Header().Set("X-GoEdgeInfer-Missed-Call-Ms", recoveryMS)
 	}
 	if rounds > 0 {
 		w.Header().Set("X-GoEdgeInfer-Tool-Rounds", fmt.Sprintf("%d", rounds))
@@ -536,11 +547,15 @@ func (g *Gateway) proxyRaw(w http.ResponseWriter, r *http.Request, body []byte) 
 }
 
 func (g *Gateway) callUpstream(req ChatRequest) (*upstreamResponse, error) {
+	return g.callUpstreamContext(context.Background(), req)
+}
+
+func (g *Gateway) callUpstreamContext(ctx context.Context, req ChatRequest) (*upstreamResponse, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequest(http.MethodPost, g.Upstream+"/v1/chat/completions", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, g.Upstream+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -571,17 +586,23 @@ func (g *Gateway) callUpstream(req ChatRequest) (*upstreamResponse, error) {
 }
 
 func (g *Gateway) nativeStrategy(req ChatRequest, tools []schema.Tool) (*ChatResponse, string, error) {
+	return g.nativeAttempts(context.Background(), req, tools, g.RepairAttempts)
+}
+
+// nativeAttempts calls the native tools API and validates the result, retrying
+// up to repairAttempts times with feedback.
+func (g *Gateway) nativeAttempts(ctx context.Context, req ChatRequest, tools []schema.Tool, repairAttempts int) (*ChatResponse, string, error) {
 	tc, err := parseToolChoice(req.ToolChoice)
 	if err != nil {
 		return nil, "", err
 	}
 	messages := append([]Message(nil), req.Messages...)
 	var lastErr string
-	for attempt := 0; attempt <= g.RepairAttempts; attempt++ {
+	for attempt := 0; attempt <= repairAttempts; attempt++ {
 		upReq := req
 		upReq.Messages = messages
 		upReq.Stream = false
-		out, err := g.callUpstream(upReq)
+		out, err := g.callUpstreamContext(ctx, upReq)
 		if err != nil {
 			return nil, "", err
 		}
@@ -615,7 +636,7 @@ func (g *Gateway) nativeStrategy(req ChatRequest, tools []schema.Tool) (*ChatRes
 			return normalizeNativeResponse(out, choice), "valid", nil
 		}
 		lastErr = parseErr
-		if attempt == g.RepairAttempts {
+		if attempt == repairAttempts {
 			break
 		}
 		messages = append(messages,
