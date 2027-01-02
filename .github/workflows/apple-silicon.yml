@@ -3,8 +3,9 @@ name: apple-silicon
 # The pivot checks from ci.yml on an Apple silicon Mac, once a night.
 # As in DotProof's nightly workflow, this is separate because GitHub-hosted
 # Apple silicon runners are not reliably available for pull requests.
-# ONNX Runtime package tests stay Linux-only in CI; this job runs the pure-Go
-# schema, gateway, eval harness and CLI packages plus the conformance gate.
+# ONNX Runtime package tests run in ci.yml on Linux x64/ARM64 and Windows x64;
+# this job runs the pure-Go schema, gateway, eval harness and CLI packages
+# plus the conformance gate.
 on:
   schedule:
     - cron: "17 4 * * *" # 04:17 UTC

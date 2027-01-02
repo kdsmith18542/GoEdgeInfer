@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,7 +28,8 @@ const (
 // worker process and talks to it over private pipes using gob framing. The
 // worker is spawned with --model-worker (or a configured command) and receives
 // protocol pipes on file descriptors 3/4. A worker crash fails only the
-// in-flight requests; the next call starts a fresh worker process.
+// in-flight requests; the next call starts a fresh worker process. The engine
+// is Unix-only: on Windows starting a worker returns an unsupported error.
 type SubprocessEngine struct {
 	command string
 	args    []string
@@ -249,6 +251,9 @@ func (e *SubprocessEngine) discardWorker(w *workerConn) {
 }
 
 func (e *SubprocessEngine) startWorker() (*workerConn, error) {
+	if !subprocessIsolationSupported {
+		return nil, fmt.Errorf("subprocess model worker isolation is not supported on %s", runtime.GOOS)
+	}
 	parentToChildR, parentToChildW, err := os.Pipe()
 	if err != nil {
 		return nil, fmt.Errorf("create worker request pipe: %w", err)

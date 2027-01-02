@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -140,6 +141,9 @@ func TestSubprocessWorkerHelper(t *testing.T) {
 
 func newTestSubprocessEngine(t *testing.T) *SubprocessEngine {
 	t.Helper()
+	if !subprocessIsolationSupported {
+		t.Skipf("subprocess model worker isolation is not supported on %s", runtime.GOOS)
+	}
 	e, err := NewSubprocessEngineWithCommand(os.Args[0], "-test.run=^TestSubprocessWorkerHelper$")
 	if err != nil {
 		t.Fatal(err)
@@ -303,6 +307,21 @@ func TestSubprocessEngine_Close(t *testing.T) {
 	}
 	if _, err := e.Predict(context.Background(), "m1", "", "x"); err == nil {
 		t.Fatal("expected error after Close")
+	}
+}
+
+func TestSubprocessEngine_UnsupportedPlatform(t *testing.T) {
+	if subprocessIsolationSupported {
+		t.Skipf("subprocess model worker isolation is supported on %s", runtime.GOOS)
+	}
+	e, err := NewSubprocessEngineWithCommand(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = e.Close() }()
+	err = e.LoadModel(&model.Model{ID: "m1", Path: "fake.onnx"})
+	if err == nil || !strings.Contains(err.Error(), "not supported") {
+		t.Fatalf("LoadModel error = %v, want unsupported-platform error", err)
 	}
 }
 

@@ -34,8 +34,8 @@ jobs:
             full: false
           - name: windows-amd64
             os: windows-latest
-            race: false
-            full: false
+            race: true
+            full: true
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -103,27 +103,56 @@ jobs:
           protoc --version
           go generate ./proto/
 
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.full && runner.os == 'Windows'
+        with:
+          python-version: "3.12"
+
       - name: Install ONNX Runtime and create the ONNX test model
         if: matrix.full
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            py=python
+          else
+            py=python3
+            command -v "$py" >/dev/null 2>&1 || py=python
+          fi
           ort_version=$(tr -d '[:space:]' < scripts/ort-version.txt)
           arch=$(uname -m)
-          case "$arch" in
-            x86_64|amd64) ort_arch=x64 ;;
-            aarch64|arm64) ort_arch=aarch64 ;;
-            *) echo "::error::Unsupported ONNX Runtime architecture $arch"; exit 1 ;;
-          esac
-          curl -sSfL "https://github.com/microsoft/onnxruntime/releases/download/v${ort_version}/onnxruntime-linux-${ort_arch}-${ort_version}.tgz" -o "$RUNNER_TEMP/ort.tgz"
           mkdir -p "$HOME/onnxruntime"
-          tar -xzf "$RUNNER_TEMP/ort.tgz" -C "$HOME/onnxruntime"
-          lib="$HOME/onnxruntime/onnxruntime-linux-${ort_arch}-${ort_version}/lib/libonnxruntime.so"
-          test -f "$lib"
-          echo "ORT_LIB_PATH=$lib" >> "$GITHUB_ENV"
-          python3 -m venv "$RUNNER_TEMP/onnx-venv"
-          "$RUNNER_TEMP/onnx-venv/bin/python" -m pip install --quiet onnx==1.17.0 numpy
-          "$RUNNER_TEMP/onnx-venv/bin/python" scripts/create_test_model.py
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            case "$arch" in
+              x86_64|amd64) ort_arch=x64 ;;
+              *) echo "::error::Unsupported ONNX Runtime architecture $arch on Windows"; exit 1 ;;
+            esac
+            curl -sSfL "https://github.com/microsoft/onnxruntime/releases/download/v${ort_version}/onnxruntime-win-${ort_arch}-${ort_version}.zip" -o "$RUNNER_TEMP/ort.zip"
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -q -o "$RUNNER_TEMP/ort.zip" -d "$HOME/onnxruntime"
+            else
+              "$py" -m zipfile -e "$RUNNER_TEMP/ort.zip" "$HOME/onnxruntime"
+            fi
+            lib="$HOME/onnxruntime/onnxruntime-win-${ort_arch}-${ort_version}/lib/onnxruntime.dll"
+            test -f "$lib"
+            echo "ORT_LIB_PATH=$(cygpath -w "$lib")" >> "$GITHUB_ENV"
+            venv_python="$RUNNER_TEMP/onnx-venv/Scripts/python.exe"
+          else
+            case "$arch" in
+              x86_64|amd64) ort_arch=x64 ;;
+              aarch64|arm64) ort_arch=aarch64 ;;
+              *) echo "::error::Unsupported ONNX Runtime architecture $arch"; exit 1 ;;
+            esac
+            curl -sSfL "https://github.com/microsoft/onnxruntime/releases/download/v${ort_version}/onnxruntime-linux-${ort_arch}-${ort_version}.tgz" -o "$RUNNER_TEMP/ort.tgz"
+            tar -xzf "$RUNNER_TEMP/ort.tgz" -C "$HOME/onnxruntime"
+            lib="$HOME/onnxruntime/onnxruntime-linux-${ort_arch}-${ort_version}/lib/libonnxruntime.so"
+            test -f "$lib"
+            echo "ORT_LIB_PATH=$lib" >> "$GITHUB_ENV"
+            venv_python="$RUNNER_TEMP/onnx-venv/bin/python"
+          fi
+          "$py" -m venv "$RUNNER_TEMP/onnx-venv"
+          "$venv_python" -m pip install --quiet onnx==1.17.0 numpy
+          "$venv_python" scripts/create_test_model.py
           test -s testdata/test_model.onnx
 
       - name: Check formatting
@@ -167,14 +196,16 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${{ matrix.full }}" = "true" ]; then
-            go test -race -timeout 15m ./...
+            packages="./..."
+            timeout=15m
           else
             packages="./internal/schema ./internal/gateway ./cmd/schemaeval ./cmd/edgegateway ./cmd/goedgeinferctl"
-            if [ "${{ matrix.race }}" = "true" ]; then
-              go test -race -timeout 10m $packages
-            else
-              go test -timeout 10m $packages
-            fi
+            timeout=10m
+          fi
+          if [ "${{ matrix.race }}" = "true" ]; then
+            go test -race -timeout "$timeout" $packages
+          else
+            go test -timeout "$timeout" $packages
           fi
 
       - name: Build the pure-Go pivot tools

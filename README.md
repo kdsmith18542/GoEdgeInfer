@@ -42,7 +42,7 @@ the release archives and have known gaps documented in
   live in `scripts/`.
 - **Pre-pivot core (still present):** ONNX Runtime engine with session pool,
   quantized dtypes and multi-input support; opt-in subprocess-isolated model
-  worker (`execution_provider.isolation: subprocess`); TFLite cgo/mock
+  worker (`execution_provider.isolation: subprocess`; Unix only); TFLite cgo/mock
   engines; HTTP `/api/v1` and gRPC; API-key/JWT/RBAC middleware; Prometheus
   metrics; `goedgeinferctl`. Some older paths are incomplete; see
   [docs/API.md](docs/API.md) and [plan.md](plan.md).
@@ -70,7 +70,7 @@ experimental only.
 | `edgegateway` native/constrained strategies, repair, SSE, `tool_choice` | Available |
 | Allowlisted server-side tool loop, approval gates, MCP JSON-RPC, `--verify-grounding` | Available |
 | `goedgeinferctl` CLI, HTTP/gRPC API, middleware, metrics | Available, pre-pivot core with known gaps |
-| ONNX Runtime server tests with generated test model and shared library | Run in CI on Linux x64 and ARM64 |
+| ONNX Runtime server tests with generated test model and shared library | Run in CI on Linux x64, Linux ARM64 and Windows x64 |
 | TFLite cgo engine (`-tags tflite`) | Requires the TensorFlow Lite C library; not built in CI |
 | CUDA Docker image (`Dockerfile`) | Requires a Docker host and CUDA base image; not built in CI |
 | Real-model llama-server evaluation and GPU runs | Local only; not run in CI |
@@ -123,6 +123,7 @@ The full server tests additionally need the protobuf code generated
 | [Architecture](docs/architecture.md) | Component map of the pre-pivot server and pivot layer |
 | [Plan](plan.md) | FOSS pivot plan, experiments and kill criteria |
 | [GoEdgeInfer design notes](GoEdgeInfer.md) | Earlier architecture and design notes |
+| [Examples](examples/README.md) | Runnable gateway tool-calling example |
 | [Governance](GOVERNANCE.md) | Scope, maintainership, contributions and release policy |
 | [Security policy](SECURITY.md) | Vulnerability reporting and secret policy |
 | [Changelog](CHANGELOG.md) | Current unreleased state and limitations |
@@ -136,8 +137,8 @@ go test -race ./...
 ```
 
 CI runs native tests on Linux x64, Linux ARM64, macOS Intel and Windows
-(full ONNX Runtime package tests on Linux; the pure-Go pivot packages on
-macOS and Windows), a real-binary conformance gate on Linux x64, Linux ARM64
+(full ONNX Runtime package tests on Linux and Windows; the pure-Go pivot
+packages on macOS Intel), a real-binary conformance gate on Linux x64, Linux ARM64
 and macOS, checksummed cross-platform archives for the three pure-Go tools,
 and a cross-verify job that replays the conformance gate with packaged
 binaries. See [Development](docs/development.md).

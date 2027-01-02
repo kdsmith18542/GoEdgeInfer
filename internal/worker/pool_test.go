@@ -186,6 +186,8 @@ func TestWorkerPool_RecoveryPreservesVersionAndAcks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Close Badger before TempDir cleanup so Windows can delete its open files.
+	t.Cleanup(func() { _ = queue.Close() })
 	if err := queue.EnqueueTask("recover-1", persistentTask{ModelID: "model1", ModelVersion: "v2", Input: "recovered"}); err != nil {
 		t.Fatal(err)
 	}
@@ -234,6 +236,8 @@ func TestWorkerPool_SubmitPersistsAndAcks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Close Badger before TempDir cleanup so Windows can delete its open files.
+	t.Cleanup(func() { _ = queue.Close() })
 	eng := &recordingEngine{
 		started: make(chan struct{}, 1),
 		release: make(chan struct{}),

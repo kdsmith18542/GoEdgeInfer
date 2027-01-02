@@ -62,7 +62,8 @@ orchestration, and releasing GPUs/4 GB footprints as defaults.
 ## Security and dependency governance
 
 - Vulnerability reports use GitHub private advisories; see `SECURITY.md`.
-- CI runs `gofmt`, `go vet`, `go test` (race on non-Windows), pinned
+- CI runs `gofmt`, `go vet`, `go test -race` on Linux x64, Linux ARM64 and
+  Windows x64 (pivot packages with race on macOS Intel), pinned
   `govulncheck v1.11.0`, private-key checks, a real-binary conformance gate
   and cross-platform package verification; `security.yml` runs gitleaks
   (working tree + history) and `codeql.yml` runs CodeQL (push/PR plus weekly).
@@ -75,10 +76,11 @@ orchestration, and releasing GPUs/4 GB footprints as defaults.
   `<path>.sig` or signed model-directory `manifest.json` + `manifest.json.sig`,
   with an optional `signature_verification.require_manifest` mode.
 - Model execution supports opt-in process isolation
-  (`execution_provider.isolation: subprocess`) with child hardening and crash
-  containment; remaining A5.6 items before exposing untrusted model uploads:
-  Docker image build verification on a Docker host and stronger kernel-level
-  sandboxing (namespaces/seccomp/Landlock).
+  (`execution_provider.isolation: subprocess`, Unix only) with child hardening
+  and crash containment; Windows reports an explicit unsupported error.
+  Remaining A5.6 items before exposing untrusted model uploads: Docker image
+  build verification on a Docker host and stronger kernel-level sandboxing
+  (namespaces/seccomp/Landlock).
 
 ## Model and license governance
 

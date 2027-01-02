@@ -50,8 +50,8 @@ go test ./internal/schema ./internal/gateway ./cmd/schemaeval ./cmd/edgegateway 
 ```
 
 Full server tests need ONNX Runtime (version in `scripts/ort-version.txt`,
-currently 1.32.0; `ORT_LIB_PATH` points at `libonnxruntime.so`) and the test
-model:
+currently 1.32.0; `ORT_LIB_PATH` points at `libonnxruntime.so` on Linux/macOS
+or `onnxruntime.dll` on Windows) and the test model:
 
 ```sh
 python3 -m venv /tmp/onnx-venv
@@ -62,8 +62,13 @@ ORT_LIB_PATH=/path/to/libonnxruntime.so go test -race -timeout 15m ./...
 
 Tests that create an ONNX engine skip when the shared library is missing, but
 some server construction tests expect the engine to initialise, so the full
-suite requires the library on Linux. CI installs ONNX Runtime and generates
-the test model for the Linux x64 and Linux ARM64 jobs only.
+suite requires the library. CI installs ONNX Runtime and generates the test
+model for the Linux x64, Linux ARM64 and Windows x64 jobs.
+
+Subprocess model-worker isolation (`execution_provider.isolation: subprocess`)
+passes protocol pipes on file descriptors 3/4 and is Unix-only; on Windows the
+engine returns an explicit unsupported error and its spawn-dependent tests are
+skipped.
 
 ## Conformance gate
 
@@ -95,7 +100,7 @@ compared across Linux x64, Linux ARM64 and macOS.
 
 | Job | What it checks |
 |---|---|
-| `test` | Generates protobuf code; `gofmt`, `go vet`, private-key checks; `govulncheck v1.11.0` on Linux x64; full race tests with ONNX Runtime and test model on Linux x64/ARM64; pivot package tests on macOS Intel (race) and Windows; builds and smoke-tests the pure-Go pivot tools; uploads platform status |
+| `test` | Generates protobuf code; `gofmt`, `go vet`, private-key checks; `govulncheck v1.11.0` on Linux x64; full race tests with ONNX Runtime and test model on Linux x64/ARM64 and Windows x64; pivot package tests on macOS Intel (race); builds and smoke-tests the pure-Go pivot tools; uploads platform status |
 | `conformance` | Builds the pure-Go tools and runs the real-binary conformance gate on Linux x64, Linux ARM64 and macOS; uploads `cases.json`/`summary.json` |
 | `package` | Cross-compiles the three pure-Go tools for Linux x64/ARM64, macOS x64/ARM64 and Windows x64/ARM64; checks archive contents, smoke-tests the packaged Linux tools and writes per-archive `.sha256` plus `SHA256SUMS` |
 | `cross_verify` | Verifies package checksums, requires identical conformance cases across the three gate platforms, runs the packaged binaries on Linux x64/ARM64, macOS Intel and Windows, and replays the conformance gate with the packaged binaries on Unix |
@@ -163,9 +168,12 @@ as a pre-release.
 
 ## Limitations
 
-- CI runs ONNX Runtime package tests only on Linux x64 and ARM64. macOS Intel
-  and Windows run the pure-Go pivot test set and packaging; there is no ONNX
-  Runtime asset for macOS Intel in the pinned 1.32.0 release.
+- CI runs full ONNX Runtime package tests on Linux x64, Linux ARM64 and
+  Windows x64. macOS Intel runs the pure-Go pivot test set and packaging;
+  there is no ONNX Runtime x64 macOS asset in the pinned 1.32.0 release.
+- Subprocess model-worker isolation is Unix-only: Windows returns an explicit
+  unsupported error because the worker protocol relies on inherited file
+  descriptors 3/4.
 - No real model, `llama-server`, GPU/CUDA path or Docker image is exercised in
   CI. The conformance gate uses a deterministic mock upstream and `schemaeval`
   sample fixtures.
