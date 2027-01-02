@@ -54,6 +54,9 @@ type PipelineRunner interface {
 	Run(input interface{}) (interface{}, error)
 }
 
+// workerShutdownTimeout bounds how long Shutdown waits for in-flight workers.
+const workerShutdownTimeout = 5 * time.Second
+
 // WorkerPool manages a pool of worker goroutines for processing inference tasks
 // If persistentQueue is non-nil, tasks are persisted to disk.
 type WorkerPool struct {
@@ -65,6 +68,10 @@ type WorkerPool struct {
 	persistentQueue *persistence.PersistentQueue
 	pipeline        PipelineRunner
 	tracer          trace.Tracer
+
+	submitMu     sync.RWMutex
+	shutdownOnce sync.Once
+	closed       bool
 }
 
 // NewWorkerPool creates a new WorkerPool with the specified number of workers and optional persistent queue
@@ -96,16 +103,13 @@ func NewWorkerPool(engine inference.Engine, numWorkers int, queue *persistence.P
 
 // worker processes tasks from the queue
 func (p *WorkerPool) worker(id int) {
+	defer p.workerWg.Done()
 	ctx, span := p.tracer.Start(p.ctx, "WorkerPool.worker")
 	defer span.End()
 
 	for {
 		select {
-		case task, ok := <-p.tasks:
-			if !ok {
-				return // Channel closed, exit
-			}
-
+		case task := <-p.tasks:
 			// Pre-processing pipeline (if needed)
 			input := task.Input
 			if p.pipeline != nil {
@@ -150,9 +154,28 @@ func (p *WorkerPool) worker(id int) {
 			close(task.Result)
 
 		case <-p.ctx.Done():
-			return // Context cancelled, exit
+			// Fail queued tasks that never started so their callers do not
+			// wait forever. Durable copies stay in the queue for recovery.
+			for {
+				select {
+				case task := <-p.tasks:
+					p.failTask(task, p.ctx.Err())
+				default:
+					return
+				}
+			}
 		}
 	}
+}
+
+// failTask reports an error to a task that was never processed. It mirrors the
+// worker error path and leaves any durable copy in the persistent queue.
+func (p *WorkerPool) failTask(task Task, err error) {
+	if task.Error == nil {
+		return
+	}
+	task.Error <- err
+	close(task.Error)
 }
 
 // ackTask removes a completed (or failed) task from the persistent queue and
@@ -174,6 +197,15 @@ func (p *WorkerPool) ackTask(task Task) {
 func (p *WorkerPool) Submit(modelID, modelVersion string, input interface{}) (<-chan *inference.Prediction, <-chan error) {
 	resultCh := make(chan *inference.Prediction, 1)
 	errCh := make(chan error, 1)
+
+	p.submitMu.RLock()
+	defer p.submitMu.RUnlock()
+	if p.closed {
+		errCh <- p.ctx.Err()
+		close(errCh)
+		close(resultCh)
+		return resultCh, errCh
+	}
 
 	task := Task{
 		ModelID:      modelID,
@@ -254,26 +286,45 @@ func (p *WorkerPool) RecoverFromPersistentQueue() {
 	}
 }
 
-// Shutdown gracefully shuts down the worker pool
+// Shutdown gracefully shuts down the worker pool. It is safe to call more than
+// once, waits for in-flight workers up to workerShutdownTimeout and fails any
+// queued tasks that were never started.
 func (p *WorkerPool) Shutdown() {
-	logging.Info("Shutting down worker pool...")
-	p.cancel()     // Signal workers to stop
-	close(p.tasks) // Close the tasks channel
+	p.shutdownOnce.Do(func() {
+		logging.Info("Shutting down worker pool...")
+		p.cancel() // Signal workers to stop and unblock waiting submitters.
 
-	// Wait for all workers to finish
-	done := make(chan struct{})
-	go func() {
-		p.workerWg.Wait()
-		close(done)
-	}()
+		// Wait for in-flight Submit calls, then reject new ones. The tasks
+		// channel is never closed, so a concurrent Submit cannot panic.
+		p.submitMu.Lock()
+		p.closed = true
+		p.submitMu.Unlock()
 
-	// Wait for workers to finish or context timeout
-	select {
-	case <-done:
-		logging.Info("Worker pool shut down gracefully")
-	case <-p.ctx.Done():
-		logging.Warn("Worker pool shutdown timed out")
-	}
+		// Wait for all workers to finish.
+		done := make(chan struct{})
+		go func() {
+			p.workerWg.Wait()
+			close(done)
+		}()
+
+		select {
+		case <-done:
+			logging.Info("Worker pool shut down gracefully")
+		case <-time.After(workerShutdownTimeout):
+			logging.Warn("Worker pool shutdown timed out")
+		}
+
+		// Fail any tasks still buffered (for example, handed off while the
+		// pool was shutting down) so their callers are not left waiting.
+		for {
+			select {
+			case task := <-p.tasks:
+				p.failTask(task, p.ctx.Err())
+			default:
+				return
+			}
+		}
+	})
 }
 
 // Stats returns statistics about the worker pool

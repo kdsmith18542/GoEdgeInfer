@@ -3,6 +3,7 @@ package worker
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -66,6 +67,35 @@ type errorPipeline struct{}
 
 func (e *errorPipeline) Run(input interface{}) (interface{}, error) {
 	return nil, inference.NewInferenceError("pipeline fail")
+}
+
+// ctxBlockingEngine blocks each Predict call until the worker context is
+// cancelled, mimicking an engine that respects shutdown cancellation.
+type ctxBlockingEngine struct {
+	mockEngine
+	started chan struct{}
+}
+
+func (e *ctxBlockingEngine) Predict(ctx context.Context, _ string, _ string, _ interface{}) (*inference.Prediction, error) {
+	select {
+	case e.started <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// gateEngine blocks in Predict until release is closed and ignores ctx.
+type gateEngine struct {
+	mockEngine
+	started chan struct{}
+	release chan struct{}
+}
+
+func (e *gateEngine) Predict(_ context.Context, modelID, _ string, _ interface{}) (*inference.Prediction, error) {
+	close(e.started)
+	<-e.release
+	return &inference.Prediction{ModelID: modelID, Output: "ok"}, nil
 }
 
 // --- Tests ---
@@ -180,6 +210,97 @@ func (e *recordingEngine) LoadModelWithTracing(_ *model.Model, _ trace.Tracer) e
 	return nil
 }
 func (e *recordingEngine) UnloadModelWithTracing(_, _ string, _ trace.Tracer) error { return nil }
+
+func TestWorkerPool_ShutdownIsIdempotentAndRejectsSubmit(t *testing.T) {
+	pool := NewWorkerPool(&mockEngine{}, 1, nil, nil, nil)
+	pool.Shutdown()
+	pool.Shutdown()
+
+	resultCh, errCh := pool.Submit("model1", "", "input")
+	select {
+	case err, ok := <-errCh:
+		if !ok || !errors.Is(err, context.Canceled) {
+			t.Fatalf("Submit after Shutdown error = (%v, %v), want context.Canceled", err, ok)
+		}
+	default:
+		t.Fatal("expected immediate error for Submit after Shutdown")
+	}
+	if _, ok := <-resultCh; ok {
+		t.Fatal("result channel should be closed with no result after Shutdown")
+	}
+}
+
+func TestWorkerPool_ShutdownWaitsForInFlightWorker(t *testing.T) {
+	eng := &gateEngine{started: make(chan struct{}), release: make(chan struct{})}
+	pool := NewWorkerPool(eng, 1, nil, nil, nil)
+	resultCh, errCh := pool.Submit("model1", "", "input")
+	select {
+	case <-eng.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("task did not start")
+	}
+
+	done := make(chan struct{})
+	go func() {
+		pool.Shutdown()
+		close(done)
+	}()
+	select {
+	case <-done:
+		t.Fatal("Shutdown returned before the in-flight worker finished")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(eng.release)
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Shutdown did not finish after the worker was released")
+	}
+	select {
+	case res := <-resultCh:
+		if res == nil || res.Output != "ok" {
+			t.Fatalf("in-flight result = %+v, want ok", res)
+		}
+	case err := <-errCh:
+		t.Fatalf("unexpected error for in-flight task: %v", err)
+	}
+}
+
+func TestWorkerPool_ShutdownFailsQueuedTasks(t *testing.T) {
+	eng := &ctxBlockingEngine{started: make(chan struct{}, 1)}
+	pool := NewWorkerPool(eng, 1, nil, nil, nil)
+
+	_, firstErr := pool.Submit("model1", "", "first")
+	select {
+	case <-eng.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("first task did not start")
+	}
+	_, secondErr := pool.Submit("model1", "", "second")
+
+	done := make(chan struct{})
+	go func() {
+		pool.Shutdown()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Shutdown did not return promptly")
+	}
+
+	for name, errCh := range map[string]<-chan error{"first": firstErr, "second": secondErr} {
+		select {
+		case err, ok := <-errCh:
+			if !ok || !errors.Is(err, context.Canceled) {
+				t.Fatalf("%s task error = (%v, %v), want context.Canceled", name, err, ok)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s task caller was not notified during shutdown", name)
+		}
+	}
+}
 
 func TestWorkerPool_RecoveryPreservesVersionAndAcks(t *testing.T) {
 	queue, err := persistence.NewPersistentQueue(t.TempDir())
