@@ -39,7 +39,7 @@ go generate ./proto/
 
 The generated files are gitignored. A C compiler and `CGO_ENABLED=1` are
 needed because `onnxruntime_go` uses cgo even though it loads the ONNX Runtime
-shared library at runtime.
+shared library at runtime. On Windows, see [Windows x64 setup](#windows-x64-setup).
 
 The pure-Go pivot packages can be tested without ONNX Runtime (the
 `cmd/goedgeinferctl` test build still needs cgo because it imports the API
@@ -64,12 +64,40 @@ ORT_LIB_PATH=/path/to/libonnxruntime.so go test -race -timeout 15m ./...
 Tests that create an ONNX engine skip when the shared library is missing, but
 some server construction tests expect the engine to initialise, so the full
 suite requires the library. CI installs ONNX Runtime and generates the test
-model for the Linux x64, Linux ARM64 and Windows x64 jobs.
+model for the Linux x64, Linux ARM64 and Windows x64 jobs, and the nightly
+Apple silicon job does the same for osx-arm64.
 
 Subprocess model-worker isolation (`execution_provider.isolation: subprocess`)
 passes protocol pipes on file descriptors 3/4 and is Unix-only; on Windows the
 engine returns an explicit unsupported error and its spawn-dependent tests are
 skipped.
+
+### Windows x64 setup
+
+The full race suite runs natively on Windows x64:
+
+1. Install MinGW-w64 GCC (for example winlibs `x86_64-posix-seh-ucrt`) and put
+   its `bin` directory on `PATH`. With `gcc` available Go enables cgo on Windows
+   (`go env CGO_ENABLED` prints `1`).
+2. Download protoc 21.12 (`protoc-21.12-win64.zip`), extract it, add its `bin`
+   directory to `PATH`, then run the `go install` and `go generate ./proto/`
+   commands above.
+3. Download ONNX Runtime 1.32.0 (`onnxruntime-win-x64-1.32.0.zip`) and extract
+   it; set `ORT_LIB_PATH` to the full path of
+   `onnxruntime-win-x64-1.32.0\lib\onnxruntime.dll`.
+4. Use Python 3.12 for the test-model venv: onnx 1.17.0 has no Python 3.13+
+   wheels.
+
+```powershell
+python -m venv "$env:TEMP\onnx-venv"
+& "$env:TEMP\onnx-venv\Scripts\python.exe" -m pip install onnx==1.17.0 numpy
+& "$env:TEMP\onnx-venv\Scripts\python.exe" scripts\create_test_model.py
+$env:ORT_LIB_PATH = "C:\path\to\onnxruntime-win-x64-1.32.0\lib\onnxruntime.dll"
+go test -race -timeout 15m ./...
+```
+
+The conformance gate also runs from Git Bash (`bash scripts/ci-conformance.sh`)
+with `python` on `PATH`.
 
 ## Conformance gate
 
