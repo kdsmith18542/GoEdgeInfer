@@ -440,7 +440,8 @@ if cases["schemaeval_reject"]["passed"] != 0:
     raise SystemExit(f"reject schemaeval unexpectedly passed: {cases['schemaeval_reject']}")
 
 canonical = {"schema_version": "goedgeinfer-ci-gate/1", "cases": cases}
-(out / "cases.json").write_text(json.dumps(canonical, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+# Force LF line endings so the bytes match across Linux, macOS and Windows.
+(out / "cases.json").write_text(json.dumps(canonical, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 summary = dict(canonical)
 summary["platform"] = platform
 summary["commit"] = commit
@@ -454,7 +455,7 @@ summary["commands"] = {
     "schemaeval_repair": True,
     "schemaeval_reject": True,
 }
-(out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+(out / "summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
 PY
 
 cp "$work/out/edgegateway.log" "$out/edgegateway.log"
