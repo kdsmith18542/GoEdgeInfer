@@ -70,7 +70,7 @@ experimental only.
 | `edgegateway` native/constrained strategies, repair, SSE, `tool_choice` | Available |
 | Allowlisted server-side tool loop, approval gates, MCP JSON-RPC, `--verify-grounding` | Available |
 | `goedgeinferctl` CLI, HTTP/gRPC API, middleware, metrics | Available, pre-pivot core with known gaps |
-| ONNX Runtime server tests with generated test model and shared library | Run in CI on Linux x64, Linux ARM64 and Windows x64 |
+| ONNX Runtime server tests with generated test model and shared library | Run in CI on Linux x64, Linux ARM64 and Windows x64, and nightly on Apple silicon |
 | TFLite cgo engine (`-tags tflite`) | Requires the TensorFlow Lite C library; not built in CI |
 | CUDA Docker image (`Dockerfile`) | Requires a Docker host and CUDA base image; not built in CI |
 | Real-model llama-server evaluation and GPU runs | Local only; not run in CI |
@@ -138,10 +138,11 @@ go test -race ./...
 
 CI runs native tests on Linux x64, Linux ARM64, macOS Intel and Windows
 (full ONNX Runtime package tests on Linux and Windows; the pure-Go pivot
-packages on macOS Intel), a real-binary conformance gate on Linux x64, Linux ARM64
-and macOS, checksummed cross-platform archives for the three pure-Go tools,
-and a cross-verify job that replays the conformance gate with packaged
-binaries. See [Development](docs/development.md).
+packages on macOS Intel; the full suite nightly on Apple silicon), a
+real-binary conformance gate on Linux x64, Linux ARM64, macOS Intel and
+Windows, checksummed cross-platform archives for the three pure-Go tools,
+and a cross-verify job that replays the conformance gate with the packaged
+binaries on every platform. See [Development](docs/development.md).
 
 ## Security
 
