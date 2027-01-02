@@ -1,8 +1,10 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package inference
 
 import "os/exec"
+
+const subprocessIsolationSupported = true
 
 func configureChildProcess(_ *exec.Cmd) {}
 

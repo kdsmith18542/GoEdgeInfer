@@ -9,6 +9,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// subprocessIsolationSupported reports whether the worker protocol pipes can
+// be passed to a child process on this platform.
+const subprocessIsolationSupported = true
+
 func configureChildProcess(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		Pdeathsig: syscall.SIGKILL,

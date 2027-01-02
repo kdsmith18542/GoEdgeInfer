@@ -16,9 +16,13 @@ commit SHA.
 - Cross-platform CI on Linux x64, Linux ARM64, macOS Intel and Windows, a real-binary conformance gate on Linux x64/ARM64/macOS, checksummed pure-Go tool archives for six targets, a nightly Apple silicon workflow and a manual release workflow.
 - Pre-pivot HTTP/gRPC server, ONNX Runtime/TFLite engines, middleware, metrics, worker isolation and `goedgeinferctl` remain in the tree.
 
+### Fixed
+
+- Legacy Windows compatibility: `CleanupLocalModelCache` now cleans absolute cache paths without producing `\C:\...`; the persistent-queue worker tests close Badger before temp-dir cleanup; subprocess model-worker isolation reports an explicit unsupported error on Windows; CI runs the full race test suite with ONNX Runtime on Windows x64 as well as Linux x64/ARM64.
+
 ### Limitations in this state
 
-- Pivot tools are pure Go; the full ONNX Runtime server tests require cgo, generated protobuf code, ONNX Runtime and a generated test model, and run in CI only on Linux x64/ARM64.
+- Pivot tools are pure Go; the full ONNX Runtime server tests require cgo, generated protobuf code, ONNX Runtime and a generated test model, and run in CI on Linux x64/ARM64 and Windows x64. Subprocess model-worker isolation is Unix-only.
 - Real-model llama-server evaluation numbers in `docs/benchmarks.md` come from local CPU runs, not CI. CI uses mock upstreams and fixtures.
 - The release archives include `edgegateway`, `schemaeval` and `goedgeinferctl` only; the ONNX server binary, TFLite cgo engine and CUDA Dockerfile are not packaged or verified in CI.
 - Grounding verification is heuristic and opt-in. Process isolation for model workers is not a full kernel sandbox. Eval accuracy does not guarantee model correctness.

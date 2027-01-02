@@ -69,9 +69,9 @@ func CleanupLocalModelCache(cacheDir string, keepPaths map[string]struct{}) erro
 	if !filepath.IsAbs(cacheDir) {
 		return errors.New("cache directory must be an absolute path")
 	}
-	// Normalize from the filesystem root so ".." components cannot escape the
-	// intended directory layout before reading and deleting entries.
-	cacheDir = filepath.Clean("/" + cacheDir)
+	// Clean the absolute path so ".." components cannot escape the intended
+	// directory layout before reading and deleting entries.
+	cacheDir = filepath.Clean(cacheDir)
 	entries, err := os.ReadDir(cacheDir)
 	if err != nil {
 		return err
